@@ -1,0 +1,7 @@
+[Unit]
+Description=Kontrola aktualizací (notebook)
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/update-check

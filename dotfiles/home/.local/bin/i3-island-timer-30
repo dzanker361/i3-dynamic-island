@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+FIFO="${XDG_RUNTIME_DIR:-/tmp}/i3-island-timer.fifo"
+[[ -p "$FIFO" ]] || FIFO="/tmp/i3-island-timer-$(id -u).fifo"
+
+if [[ -p "$FIFO" ]]; then
+    echo "C|CUSTOM|30" > "$FIFO"
+else
+    echo "Chyba: Roura $FIFO neexistuje – zkontroluj běh i3-helper." >&2
+    exit 1
+fi

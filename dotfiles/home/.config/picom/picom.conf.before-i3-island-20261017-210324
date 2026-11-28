@@ -1,0 +1,218 @@
+#################################
+#             Shadows           #
+#################################
+
+shadow = false;
+
+rules = (
+  { match = "class_g = 'Dunst'";            corner-radius = 0;                         },
+  { match = "class_g = 'Polybar'";          corner-radius = 0; blur-background = false; },
+  { match = "class_g = 'Alacritty'";        corner-radius = 10; blur-background = true; opacity = 1.0 },
+  { match = "class_i = 'qute-filechooser'"; opacity       = 1.0;                       },
+  { match = "focused";                      opacity       = 1.0;                       },
+  { match = "!focused";                     opacity       = 0.92;                       },
+  { match = "window_type = 'dock'";         blur-background = false;                   },
+  { match = "window_type = 'desktop'";      blur-background = false;                   },
+
+  # --- Animace: normální okna ---
+  {
+    match = "window_type = 'normal'";
+    animations = (
+      {
+        triggers = ["close"];
+        opacity = {
+          curve = "cubic-bezier(0,1,1,1)";
+          duration = 0.3;
+          start = "window-raw-opacity-before";
+          end = 0;
+        };
+        blur-opacity = "opacity";
+        shadow-opacity = "opacity";
+        scale-x = {
+          curve = "cubic-bezier(0,1.3,1,1)";
+          duration = 0.3;
+          start = 1;
+          end = 0.6;
+        };
+        scale-y = "scale-x";
+        offset-x = "(1 - scale-x) / 2 * window-width";
+        offset-y = "(1 - scale-y) / 2 * window-height";
+        shadow-scale-x = "scale-x";
+        shadow-scale-y = "scale-y";
+        shadow-offset-x = "offset-x";
+        shadow-offset-y = "offset-y";
+      },
+      {
+        triggers = ["open"];
+        opacity = {
+          curve = "cubic-bezier(0,1,1,1)";
+          duration = 0.5;
+          start = 0;
+          end = "window-raw-opacity";
+        };
+        blur-opacity = "opacity";
+        shadow-opacity = "opacity";
+        scale-x = {
+          curve = "cubic-bezier(0,1.3,1,1)";
+          duration = 0.5;
+          start = 0.6;
+          end = 1;
+        };
+        scale-y = "scale-x";
+        offset-x = "(1 - scale-x) / 2 * window-width";
+        offset-y = "(1 - scale-y) / 2 * window-height";
+        shadow-scale-x = "scale-x";
+        shadow-scale-y = "scale-y";
+        shadow-offset-x = "offset-x";
+        shadow-offset-y = "offset-y";
+      },
+      {
+        triggers = ["geometry"];
+        scale-x = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.5;
+          start = "window-width-before / window-width";
+          end = 1;
+        };
+        scale-x-reverse = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.3;
+          start = "window-width / window-width-before";
+          end = 1;
+        };
+        scale-y = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.5;
+          start = "window-height-before / window-height";
+          end = 1;
+        };
+        scale-y-reverse = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.3;
+          start = "window-height / window-height-before";
+          end = 1;
+        };
+        offset-x = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.5;
+          start = "window-x-before - window-x";
+          end = 0;
+        };
+        offset-y = {
+          curve = "cubic-bezier(0,0,0,1.28)";
+          duration = 0.5;
+          start = "window-y-before - window-y";
+          end = 0;
+        };
+        shadow-scale-x = "scale-x";
+        shadow-scale-y = "scale-y";
+        shadow-offset-x = "offset-x";
+        shadow-offset-y = "offset-y";
+      }
+    );
+  },
+
+  # --- Animace: Rofi ---
+  {
+    match = "class_g = 'Rofi'";
+    animations = (
+      {
+        triggers = ["close", "hide"];
+        preset = "disappear";
+        duration = 0.05;
+        scale = 0.5;
+      },
+      {
+        triggers = ["open", "show"];
+        preset = "appear";
+        duration = 0.2;
+        scale = 0.5;
+      }
+    );
+  },
+
+  # --- Animace: Dunst ---
+  {
+    match = "class_g = 'Dunst'";
+    animations = (
+      {
+        triggers = ["close", "hide"];
+        preset = "fly-out";
+        direction = "up";
+        duration = 0.2;
+      },
+      {
+        triggers = ["open", "show"];
+        preset = "fly-in";
+        direction = "up";
+        duration = 0.2;
+      }
+    );
+  }
+
+);
+
+#################################
+#           Fading              #
+#################################
+
+fading = true;
+fade-in-step  = 0.07;
+fade-out-step = 0.07;
+
+
+#################################
+#   Transparency / Opacity      #
+#################################
+
+# Respektovat opacity hinty od aplikací (např. terminál)
+detect-client-opacity = true;
+
+#################################
+#           Corners             #
+#################################
+
+corner-radius = 10;
+
+#################################
+#            Blur               #
+#################################
+
+blur-background = true;
+
+blur: {
+    method = "dual_kawase";
+    strength = 4;
+}
+
+
+#################################
+#       General Settings        #
+#################################
+
+# GLX backend – nejlepší volba pro NVIDIA proprietární ovladač
+backend = "glx";
+
+# NVIDIA vyžaduje explicitní sync fence, jinak dochází k trhání/artefaktům
+xrender-sync-fence = true
+
+# Překreslovat jen změněné oblasti obrazovky – velký výkonnostní přínos
+use-damage = true;
+
+# Nepouštět dithering – zbytečná zátěž
+dithered-present = false;
+
+# VSync – zapni pokud máš trhání obrazu; při nvidia + glx obvykle stačí false
+vsync = false;
+
+# Při fullscreen aplikaci (hry, video) obejít compositor úplně
+unredir-if-possible       = true;
+unredir-if-possible-delay = 500;
+
+# Průhledné ořezávání vypnuto
+transparent-clipping = false;
+
+# Log jen chyby
+log-level = "warn";
+
+

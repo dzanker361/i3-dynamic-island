@@ -1,0 +1,9 @@
+[Unit]
+Description=Invest Servis
+
+[Service]
+ExecStart=%h/.local/bin/invest-servis --no-browser
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

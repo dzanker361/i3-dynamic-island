@@ -1,0 +1,44 @@
+#!/bin/bash
+export SUDO_ASKPASS="$HOME/.local/bin/askpass"
+sudo -A -v || exit 1
+while true; do sudo -n -v; sleep 60; done &
+keep=$!
+trap 'kill $keep 2>/dev/null' EXIT
+
+echo "== Záloha /boot =="
+sudo mkdir -p /var/backups/boot
+sudo rsync -a --delete /boot/ /var/backups/boot/
+
+echo "== Záloha dotfiles =="
+"$HOME/.local/bin/dotfiles-backup"
+
+echo "== Timeshift snapshot =="
+if ! sudo timeshift --create --comments "pre-update" --scripted; then
+    echo "Snapshot selhal, upgrade nespouštím."
+    read -rp "Enter..."
+    exit 1
+fi
+
+# ponech posledních 5 snapshotů pre-update
+mapfile -t old < <(sudo timeshift --list | awk '/pre-update/ {print $3}' | head -n -5)
+for s in "${old[@]}"; do
+    sudo timeshift --delete --snapshot "$s" --scripted
+done
+
+echo "== Upgrade =="
+if [ -n "$DRY_RUN" ]; then
+    echo "DRY_RUN: topgrade přeskočen"; rc=0
+else
+    topgrade; rc=$?
+fi
+
+echo "== Kontrola =="
+pacman -Q linux linux-headers
+dkms status
+if ! pacman -Q linux | grep -q ' 6\.19\.'; then
+    notify-send -u critical "Arch (notebook)" "Kernel se změnil!"
+fi
+
+echo
+[ $rc -eq 0 ] || echo "topgrade skončil s chybou ($rc)"
+read -rp "Hotovo, zkontroluj výstup a stiskni Enter..."

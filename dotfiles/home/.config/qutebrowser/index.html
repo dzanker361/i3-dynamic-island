@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>404NotFound</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&display=swap');
+
+        :root {
+            --bg:      #282828;
+            --bg1:     #3c3836;
+            --bg2:     #504945;
+            --bg3:     #665c54;
+            --fg:      #ebdbb2;
+            --fg2:     #d5c4a1;
+            --fg3:     #bdae93;
+            --red:     #cc241d;
+            --red-b:   #fb4934;
+            --green:   #98971a;
+            --green-b: #b8bb26;
+            --yellow:  #d79921;
+            --yellow-b:#fabd2f;
+            --blue:    #458588;
+            --blue-b:  #83a598;
+            --purple:  #b16286;
+            --purple-b:#d3869b;
+            --aqua:    #689d6a;
+            --aqua-b:  #8ec07c;
+            --orange:  #d65d0e;
+            --orange-b:#fe8019;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--fg);
+            font-family: 'JetBrains Mono', 'Courier New', monospace;
+            min-height: 100vh;
+            padding: 32px 24px;
+        }
+
+        /* Subtle noise texture overlay */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.4;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            position: relative;
+            z-index: 1;
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 40px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--bg3);
+        }
+
+        .logo {
+            font-size: 1.1em;
+            font-weight: 700;
+            color: var(--yellow-b);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .logo span {
+            color: var(--fg3);
+            font-weight: 300;
+        }
+
+        .version {
+            font-size: 0.7em;
+            color: var(--bg3);
+            margin-left: auto;
+            letter-spacing: 1px;
+        }
+
+        .section {
+            margin-bottom: 32px;
+        }
+
+        .section-label {
+            font-size: 0.65em;
+            font-weight: 700;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            color: var(--bg3);
+            margin-bottom: 12px;
+            padding-left: 4px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 10px;
+        }
+
+        .card {
+            border-radius: 14px;
+            padding: 16px 18px;
+            text-decoration: none;
+            display: block;
+            transition: transform 0.15s ease, filter 0.15s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 14px;
+            background: rgba(255,255,255,0.05);
+            opacity: 0;
+            transition: opacity 0.15s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-3px);
+            filter: brightness(1.1);
+        }
+
+        .card:hover::after {
+            opacity: 1;
+        }
+
+        .card-name {
+            font-size: 0.85em;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+
+        .card-desc {
+            font-size: 0.68em;
+            font-weight: 300;
+            opacity: 0.6;
+            line-height: 1.4;
+        }
+
+        /* Per-card accent colors */
+        .c-red    { background: color-mix(in srgb, var(--red) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); }
+        .c-red    .card-name { color: var(--red-b); }
+
+        .c-green  { background: color-mix(in srgb, var(--green) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--green) 35%, transparent); }
+        .c-green  .card-name { color: var(--green-b); }
+
+        .c-yellow { background: color-mix(in srgb, var(--yellow) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent); }
+        .c-yellow .card-name { color: var(--yellow-b); }
+
+        .c-blue   { background: color-mix(in srgb, var(--blue) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent); }
+        .c-blue   .card-name { color: var(--blue-b); }
+
+        .c-purple { background: color-mix(in srgb, var(--purple) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent); }
+        .c-purple .card-name { color: var(--purple-b); }
+
+        .c-aqua   { background: color-mix(in srgb, var(--aqua) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--aqua) 35%, transparent); }
+        .c-aqua   .card-name { color: var(--aqua-b); }
+
+        .c-orange { background: color-mix(in srgb, var(--orange) 18%, var(--bg1)); border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent); }
+        .c-orange .card-name { color: var(--orange-b); }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <header>
+        <div class="logo">404<span>Not</span>Found</div>
+        <div class="version">v1.01</div>
+    </header>
+
+    <div class="section">
+        <div class="section-label">Focus</div>
+        <div class="grid">
+            <a class="card c-yellow" href="https://www.finreport.cz/finreport/">
+                <div class="card-name">FinReport</div>
+                <div class="card-desc">Financial reporting terminal</div>
+            </a>
+            <a class="card c-blue" href="https://ovbmail.cz/webmail/">
+                <div class="card-name">OVB Mail</div>
+                <div class="card-desc">Secure email access</div>
+            </a>
+            <a class="card c-green" href="https://partner24.csas.cz/">
+                <div class="card-name">ČSAS Partner24</div>
+                <div class="card-desc">Banking operations</div>
+            </a>
+            <a class="card c-orange" href="https://dzanker361.github.io/renta-kalkulator/">
+                <div class="card-name">Renta kalkulátor</div>
+                <div class="card-desc">Výpočet renty a úroků</div>
+            </a>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-label">Comm</div>
+        <div class="grid">
+            <a class="card c-green" href="https://web.whatsapp.com/">
+                <div class="card-name">WhatsApp</div>
+                <div class="card-desc">Encrypted messaging</div>
+            </a>
+            <a class="card c-blue" href="https://calendar.google.com/calendar/">
+                <div class="card-name">Calendar</div>
+                <div class="card-desc">Time synchronization</div>
+            </a>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-label">Fun</div>
+        <div class="grid">
+            <a class="card c-red" href="https://www.youtube.com/">
+                <div class="card-name">YouTube</div>
+                <div class="card-desc">Video streaming</div>
+            </a>
+            <a class="card c-purple" href="https://www.twitch.tv/">
+                <div class="card-name">Twitch</div>
+                <div class="card-desc">Live streaming</div>
+            </a>
+            <a class="card c-aqua" href="https://mrkaj.si/">
+                <div class="card-name">mrkaj.si</div>
+                <div class="card-desc">vid</div>
+            </a>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-label">Tools</div>
+        <div class="grid">
+            <a class="card c-yellow" href="https://www.perplexity.ai/">
+                <div class="card-name">Perplexity</div>
+                <div class="card-desc">AI search engine</div>
+            </a>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

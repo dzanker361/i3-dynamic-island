@@ -1,0 +1,11 @@
+[Unit]
+Description=Test dostupnosti e-shopu (každou hodinu, kdy je počítač zapnutý)
+
+[Timer]
+OnCalendar=*-*-* *:07:00
+OnStartupSec=10min
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

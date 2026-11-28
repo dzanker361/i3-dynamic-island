@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -u
+
+SRC="/home/dl/Dokumenty/_OVB/__Aktuálně"
+REMOTE="ovb_gdrive"
+DST="${REMOTE}:_OVB/__Aktuálně"
+LOG="$HOME/.local/share/ovb_gdrive_backup.log"
+TITLE="OVB záloha na Google Drive"
+
+mkdir -p "$(dirname "$LOG")"
+
+notify() {
+  local urgency="${1:-normal}"
+  local summary="${2:-OVB záloha}"
+  local body="${3:-}"
+  command -v notify-send >/dev/null 2>&1 &&
+    notify-send -u "$urgency" "$summary" "$body"
+}
+
+format_duration() {
+  local total="$1"
+  printf "%02d:%02d:%02d" $((total / 3600)) $(((total % 3600) / 60)) $((total % 60))
+}
+
+# Kontrola zdroje
+if [ ! -d "$SRC" ]; then
+  notify "critical" "$TITLE" "Zdrojová složka neexistuje:\n$SRC"
+  exit 1
+fi
+
+# Kontrola internetu
+if ! ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; then
+  notify "critical" "$TITLE" "Není dostupné internetové připojení."
+  exit 1
+fi
+
+START_TS=$(date +%s)
+
+if rclone copy "$SRC" "$DST" \
+  --progress \
+  --create-empty-src-dirs \
+  --log-file "$LOG" \
+  --log-level INFO; then
+  DURATION=$(format_duration $(($(date +%s) - START_TS)))
+  exit 0
+else
+  RC=$?
+  DURATION=$(format_duration $(($(date +%s) - START_TS)))
+  notify "critical" "$TITLE" "Záloha selhala.\nKód chyby: $RC\nDoba běhu: $DURATION\nLog: $LOG"
+  exit "$RC"
+fi

@@ -1,0 +1,54 @@
+* {
+    bg0:    #282828;
+    bg1:    #3c3836;
+    bg2:    #504945;
+    fg:     #ebdbb2;
+    yellow: #fabd2f;
+
+    background-color: transparent;
+    text-color: @fg;
+}
+
+window {
+    location: center;
+    width: 520px;
+    background-color: @bg0;
+    border: 2px;
+    border-color: @bg2;
+    border-radius: 12px;
+}
+
+mainbox {
+    padding: 16px;
+    children: [ listview ];
+}
+
+listview {
+    columns: 4;
+    lines: 1;
+    spacing: 12px;
+    fixed-columns: true;
+    scrollbar: false;
+}
+
+element {
+    padding: 26px 0px;
+    border-radius: 8px;
+    background-color: @bg1;
+    text-color: @fg;
+}
+
+element selected.normal {
+    background-color: @bg2;
+    text-color: @fg;
+    border: 0 0 3px 0;
+    border-color: @yellow;
+}
+
+element-text {
+    font: "MesloLGM Nerd Font 32";
+    horizontal-align: 0.5;
+    vertical-align: 0.5;
+    background-color: transparent;
+    text-color: @fg;
+}

@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# hledej – rychlé vyhledávání na Arch Linuxu
+# Použití: hledej [režim] [volby] VÝRAZ    (bez režimu = rychlý přehled všeho)
+# Volitelné nástroje (použijí se, když jsou nainstalované, jinak záloha):
+#   fd, ripgrep, fzf, ripgrep-all (rga), poppler (pdftotext), unzip, pacman-contrib
+set -uo pipefail
+
+# ---------- nastavení ----------
+KOREN="${HLEDEJ_KOREN:-$HOME}"                       # kde hledat soubory/dokumenty
+OMNISEARCH_URL="${HLEDEJ_WEB:-http://127.0.0.1:8087/search?q=}"
+MAX="${HLEDEJ_MAX:-200}"                              # max. počet výsledků
+SKRYTE=0                                              # -a = i skryté soubory
+OTEVRIT=0                                             # -o = vybrat přes fzf a otevřít
+VYLOUCIT=(.git node_modules .cache __pycache__ .venv venv .local/share/Trash)
+
+# ---------- barvy ----------
+if [[ -t 1 ]]; then
+  B=$'\e[1m'; Z=$'\e[32m'; M=$'\e[34m'; ZL=$'\e[33m'; C=$'\e[31m'; R=$'\e[0m'
+else B= Z= M= ZL= C= R=; fi
+nadpis() { printf '\n%s== %s ==%s\n' "$B$M" "$1" "$R"; }
+chyba()  { printf '%sChyba:%s %s\n' "$C" "$R" "$1" >&2; exit 1; }
+ma()     { command -v "$1" >/dev/null 2>&1; }
+
+napoveda() {
+cat <<EOF
+${B}hledej${R} – rychlé hledání na Arch Linuxu
+
+${B}Použití:${R} hledej [režim] [volby] VÝRAZ
+
+${B}Režimy:${R}
+  (žádný)      rychlý přehled: soubory + služby + balíčky + příkazy
+  s  soubor    soubory a složky podle názvu
+  d  dok       text uvnitř dokumentů (pdf, docx, odt, xlsx, txt, md…)
+  t  text      text uvnitř běžných textových souborů / kódu
+  sl sluzba    systemd služby (systémové i uživatelské) + jejich stav
+  b  balicek   balíčky: nainstalované, v repozitářích, AUR (yay/paru)
+  k  kdo       který balíček vlastní soubor / příkaz  (pacman -Qo / -F)
+  p  prikaz    příkazy v PATH + manuálové stránky (apropos)
+  l  log       žurnál (journalctl) – posledních 7 dní, viz -d
+  pr proces    běžící procesy
+  po port      otevřené porty / naslouchající programy
+  c  conf      konfigurace v /etc a ~/.config (názvy i obsah)
+  w  web       otevře hledání ve tvém Omnisearch
+
+${B}Volby:${R}
+  -c SLOŽKA    kde hledat (výchozí: \$HOME, nebo \$HLEDEJ_KOREN)
+  -a           i skryté soubory a složky
+  -o           vybrat výsledek přes fzf a otevřít ho (soubory, dokumenty, služby)
+  -e PŘÍPONA   jen soubory s příponou (lze opakovat: -e pdf -e docx)
+  -n DNÍ       jen soubory změněné za posledních N dní
+  -d DNÍ       u režimu log: kolik dní zpět (výchozí 7)
+  -h           tato nápověda
+
+${B}Příklady:${R}
+  hledej faktura                 přehled všeho, co se jmenuje „faktura“
+  hledej s -e pdf -n 30 smlouva  PDF změněná za 30 dní se „smlouva“ v názvu
+  hledej d -c ~/Dokumenty "pojistná částka"
+  hledej sl omnisearch           služba + její stav
+  hledej k rclone                ze kterého balíčku je příkaz rclone
+  hledej l -d 1 error            chyby v žurnálu za poslední den
+  hledej po 8087                 co poslouchá na portu 8087
+EOF
+}
+
+# ---------- parsování ----------
+REZIM="vse"
+case "${1:-}" in
+  s|soubor|soubory)   REZIM=soubor;  shift ;;
+  d|dok|dokument*)    REZIM=dok;     shift ;;
+  t|text)             REZIM=text;    shift ;;
+  sl|sluzba|sluzby)   REZIM=sluzba;  shift ;;
+  b|balicek|balicky)  REZIM=balicek; shift ;;
+  k|kdo)              REZIM=kdo;     shift ;;
+  p|prikaz)           REZIM=prikaz;  shift ;;
+  l|log)              REZIM=log;     shift ;;
+  pr|proces)          REZIM=proces;  shift ;;
+  po|port)            REZIM=port;    shift ;;
+  c|conf|konfig)      REZIM=conf;    shift ;;
+  w|web)              REZIM=web;     shift ;;
+  -h|--help|help|"")  napoveda; exit 0 ;;
+esac
+
+PRIPONY=(); DNI=""; LOG_DNI=7
+while getopts ":c:ae:n:d:oh" opt; do
+  case $opt in
+    c) KOREN="$OPTARG" ;;
+    a) SKRYTE=1 ;;
+    e) PRIPONY+=("${OPTARG#.}") ;;
+    n) DNI="$OPTARG" ;;
+    d) LOG_DNI="$OPTARG" ;;
+    o) OTEVRIT=1 ;;
+    h) napoveda; exit 0 ;;
+    :) chyba "volba -$OPTARG potřebuje hodnotu" ;;
+    *) chyba "neznámá volba -$OPTARG (hledej -h)" ;;
+  esac
+done
+shift $((OPTIND - 1))
+VYRAZ="$*"
+[[ -z "$VYRAZ" && $REZIM != proces && $REZIM != port ]] && chyba "zadej, co hledat (hledej -h)"
+[[ -d "$KOREN" ]] || chyba "složka $KOREN neexistuje"
+
+# výběr přes fzf a otevření (čte řádky ze stdin)
+vyber_a_otevri() {
+  ma fzf || { cat; echo "${ZL}(pro -o nainstaluj fzf)${R}"; return; }
+  local volba
+  volba=$(fzf --prompt="otevřít> " --height=60% --reverse) || return
+  volba="${volba%%:*}"
+  if [[ -e "$volba" ]]; then xdg-open "$volba" >/dev/null 2>&1 & disown
+  else echo "$volba"; fi
+}
+
+zkrat() { head -n "$MAX"; }
+
+# ---------- soubory podle názvu ----------
+hledej_soubory() {
+  local q="$1"
+  if ma fd; then
+    local a=(--ignore-case --color=always --no-ignore-vcs)
+    (( SKRYTE )) && a+=(--hidden)
+    for v in "${VYLOUCIT[@]}"; do a+=(--exclude "$v"); done
+    for p in "${PRIPONY[@]}"; do a+=(--extension "$p"); done
+    [[ -n $DNI ]] && a+=(--changed-within "${DNI}d")
+    (( OTEVRIT )) && a=("${a[@]/--color=always/--color=never}")
+    fd "${a[@]}" -- "$q" "$KOREN" 2>/dev/null
+  else
+    local a=("$KOREN")
+    for v in "${VYLOUCIT[@]}"; do a+=(-path "*/$v" -prune -o); done
+    (( SKRYTE )) || a+=(-path '*/.*' -prune -o)
+    a+=(-iname "*$q*")
+    [[ -n $DNI ]] && a+=(-mtime "-$DNI")
+    if (( ${#PRIPONY[@]} )); then
+      a+=(\(); local prvni=1
+      for p in "${PRIPONY[@]}"; do (( prvni )) || a+=(-o); a+=(-iname "*.$p"); prvni=0; done
+      a+=(\))
+    fi
+    find "${a[@]}" -print 2>/dev/null
+  fi
+}
+
+# ---------- text v souborech ----------
+hledej_text() {
+  local q="$1" kde="${2:-$KOREN}"
+  if ma rg; then
+    local a=(--ignore-case --line-number --max-columns=200 --max-count=5)
+    (( OTEVRIT )) || a+=(--color=always --heading)
+    (( OTEVRIT )) && a+=(--no-heading)
+    (( SKRYTE )) && a+=(--hidden)
+    for v in "${VYLOUCIT[@]}"; do a+=(--glob "!$v"); done
+    for p in "${PRIPONY[@]}"; do a+=(--glob "*.$p"); done
+    rg "${a[@]}" -- "$q" "$kde" 2>/dev/null
+  else
+    local ex=(); for v in "${VYLOUCIT[@]}"; do ex+=(--exclude-dir="$v"); done
+    grep -rIni --color=auto -m 5 "${ex[@]}" -- "$q" "$kde" 2>/dev/null
+  fi
+}
+
+# ---------- text v dokumentech ----------
+najdi_dokumenty() {   # vypíše (oddělené \0) soubory s danými příponami
+  local a=("$KOREN") v p prvni=1
+  for v in "${VYLOUCIT[@]}"; do a+=(-path "*/$v" -prune -o); done
+  (( SKRYTE )) || a+=(-path '*/.*' -prune -o)
+  a+=(-type f '(')
+  for p in "$@"; do (( prvni )) || a+=(-o); a+=(-iname "*.$p"); prvni=0; done
+  a+=(')')
+  [[ -n $DNI ]] && a+=(-mtime "-$DNI")
+  find "${a[@]}" -print0 2>/dev/null
+}
+
+hledej_dokumenty() {
+  local q="$1"
+  if ma rga; then
+    local a=(--ignore-case --max-columns=200 --max-count=3)
+    (( OTEVRIT )) && a+=(--no-heading --line-number) || a+=(--color=always --heading)
+    for p in "${PRIPONY[@]}"; do a+=(--glob "*.$p"); done
+    rga "${a[@]}" -- "$q" "$KOREN" 2>/dev/null
+    return
+  fi
+  # záloha bez rga: textové soubory přes rg/grep, PDF a office soubory ručně
+  local typy=(pdf docx odt xlsx ods pptx odp)
+  (( ${#PRIPONY[@]} )) && typy=("${PRIPONY[@]}")
+  local f txt
+  while IFS= read -r -d '' f; do
+    case "${f,,}" in
+      *.pdf)  ma pdftotext || continue; txt=$(pdftotext -q "$f" - 2>/dev/null) ;;
+      *.docx) txt=$(unzip -p "$f" word/document.xml 2>/dev/null | sed 's/<[^>]*>/ /g') ;;
+      *.xlsx) txt=$(unzip -p "$f" xl/sharedStrings.xml 2>/dev/null | sed 's/<[^>]*>/ /g') ;;
+      *.pptx) txt=$(unzip -p "$f" 'ppt/slides/*.xml' 2>/dev/null | sed 's/<[^>]*>/ /g') ;;
+      *.odt|*.ods|*.odp) txt=$(unzip -p "$f" content.xml 2>/dev/null | sed 's/<[^>]*>/ /g') ;;
+      *)      txt=$(cat "$f" 2>/dev/null) ;;
+    esac
+    local hit
+    hit=$(grep -io -m 3 -E ".{0,60}$(printf '%s' "$q" | sed 's/[][\.*^$|?+(){}]/\\&/g').{0,60}" <<<"$txt" | tr -s ' ')
+    if [[ -n $hit ]]; then
+      if (( OTEVRIT )); then printf '%s\n' "$f"
+      else printf '%s%s%s\n' "$Z" "$f" "$R"; sed 's/^/    /' <<<"$hit"; fi
+    fi
+  done < <(najdi_dokumenty "${typy[@]}")
+  (( ${#PRIPONY[@]} )) || hledej_text "$q" | zkrat   # + běžné texty (md, txt, kód…)
+  ma pdftotext || echo "${ZL}Tip: pro PDF nainstaluj poppler, nebo rovnou ripgrep-all (rga).${R}"
+}
+
+# ---------- systemd ----------
+hledej_sluzby() {
+  local q="$1" rozsah radky
+  for rozsah in system user; do
+    local s=(); [[ $rozsah == user ]] && s=(--user)
+    radky=$(systemctl "${s[@]}" list-unit-files --no-legend --no-pager 2>/dev/null | grep -i -- "$q")
+    [[ -z $radky ]] && continue
+    echo "${B}[$rozsah]${R}"
+    while read -r jednotka stav _; do
+      local aktivni
+      aktivni=$(systemctl "${s[@]}" is-active "$jednotka" 2>/dev/null)
+      local barva=$ZL; [[ $aktivni == active ]] && barva=$Z; [[ $aktivni == failed ]] && barva=$C
+      printf '  %-45s %s%-10s%s %s\n' "$jednotka" "$barva" "$aktivni" "$R" "$stav"
+    done <<<"$radky"
+  done
+  # běžící instance (např. šablony foo@bar.service), které nejsou v unit-files
+  systemctl list-units --all --no-legend --no-pager --plain 2>/dev/null \
+    | grep -i -- "$q" | grep '@' | awk '{printf "  %-45s %s\n", $1, $3}'
+}
+
+# ---------- balíčky ----------
+hledej_balicky() {
+  local q="$1"
+  nadpis "Nainstalované"
+  pacman -Qs --color always -- "$q" 2>/dev/null || echo "  nic"
+  nadpis "Repozitáře (nenainstalované)"
+  pacman -Ss --color always -- "$q" 2>/dev/null | grep -v -F '[installed]' | grep -v -F '[instalováno]' | zkrat || echo "  nic"
+  local aur=""; ma yay && aur=yay; ma paru && aur=paru
+  if [[ -n $aur ]]; then
+    nadpis "AUR ($aur)"
+    "$aur" -Ssa --color always -- "$q" 2>/dev/null | head -n 30 || echo "  nic"
+  fi
+}
+
+hledej_kdo() {
+  local q="$1" cesta
+  if [[ -e $q ]]; then cesta=$(readlink -f -- "$q")
+  else cesta=$(command -v -- "$q" 2>/dev/null) && cesta=$(readlink -f -- "$cesta"); fi
+  if [[ -n ${cesta:-} && -e $cesta ]]; then
+    pacman -Qo -- "$cesta" 2>/dev/null || echo "$cesta nepatří žádnému balíčku (ručně instalované?)"
+  else
+    echo "Lokálně nenalezeno, hledám v databázi souborů (pacman -F)…"
+    pacman -F -- "$q" 2>/dev/null || echo "${ZL}Nic. Aktualizuj databázi: sudo pacman -Fy${R}"
+  fi
+}
+
+# ---------- příkazy ----------
+hledej_prikazy() {
+  local q="$1"
+  nadpis "Příkazy v PATH"
+  compgen -c | sort -u | grep -i -- "$q" | zkrat || echo "  nic"
+  if ma apropos; then
+    nadpis "Manuálové stránky"
+    apropos -- "$q" 2>/dev/null | head -n 30 || echo "  nic"
+  fi
+}
+
+# ---------- logy, procesy, porty ----------
+hledej_log() {
+  journalctl --no-pager -o short-iso --since "-${LOG_DNI}d" --grep "$1" --case-sensitive=false 2>/dev/null \
+    | tail -n "$MAX" || echo "Nic (nebo chybí práva – zkus: sudo hledej l …, či se přidej do skupiny wheel/systemd-journal)"
+}
+hledej_proces() {
+  if [[ -z ${1:-} ]]; then ps -eo pid,user,%cpu,%mem,etime,cmd --sort=-%cpu | head -n 25
+  else ps -eo pid,user,%cpu,%mem,etime,cmd | awk -v q="${1,,}" 'NR==1 || index(tolower($0), q)' | grep -v -e 'awk -v q=' -e 'hledej'; fi
+}
+hledej_port() {
+  local out; out=$(ss -tulpnH 2>/dev/null)
+  echo "${B}Proto  Lokální adresa           Program${R}"
+  [[ -n ${1:-} ]] && out=$(grep -i -- "$1" <<<"$out")
+  if [[ -n $out ]]; then awk '{printf "%-6s %-24s %s\n", $1, $5, $7}' <<<"$out"; else echo "  nic"; fi
+  if [[ $EUID -ne 0 ]]; then echo "${ZL}(názvy programů cizích uživatelů uvidíš jen se sudo)${R}"; fi
+}
+
+# ---------- konfigurace ----------
+hledej_conf() {
+  local q="$1" puvodni="$KOREN" k
+  for k in /etc "$HOME/.config"; do
+    [[ -d $k ]] || continue
+    nadpis "Názvy v $k"
+    KOREN="$k"; SKRYTE=1; hledej_soubory "$q" | zkrat
+    nadpis "Obsah v $k"
+    hledej_text "$q" "$k" | head -n 80
+  done
+  KOREN="$puvodni"
+}
+
+# ---------- spuštění ----------
+case $REZIM in
+  soubor)
+    if (( OTEVRIT )); then hledej_soubory "$VYRAZ" | vyber_a_otevri
+    else
+      vysl=$(hledej_soubory "$VYRAZ"); pocet=$(grep -c . <<<"$vysl")
+      head -n "$MAX" <<<"$vysl"
+      (( pocet > MAX )) && echo "${ZL}… a dalších $((pocet - MAX)) (zúž hledání nebo HLEDEJ_MAX=…)${R}"
+      (( pocet == 0 )) && echo "Nic nenalezeno v $KOREN"
+    fi ;;
+  dok)     if (( OTEVRIT )); then hledej_dokumenty "$VYRAZ" | vyber_a_otevri; else hledej_dokumenty "$VYRAZ"; fi ;;
+  text)    if (( OTEVRIT )); then hledej_text "$VYRAZ" | vyber_a_otevri; else hledej_text "$VYRAZ" | zkrat; fi ;;
+  sluzba)
+    hledej_sluzby "$VYRAZ"
+    if (( OTEVRIT )) && ma fzf; then
+      j=$( { systemctl list-unit-files --no-legend --no-pager; systemctl --user list-unit-files --no-legend --no-pager; } 2>/dev/null \
+           | awk '{print $1}' | grep -i -- "$VYRAZ" | fzf --prompt="status> " --height=40% --reverse) \
+        && { systemctl status --no-pager "$j" 2>/dev/null || systemctl --user status --no-pager "$j"; }
+    fi ;;
+  balicek) hledej_balicky "$VYRAZ" ;;
+  kdo)     hledej_kdo "$VYRAZ" ;;
+  prikaz)  hledej_prikazy "$VYRAZ" ;;
+  log)     hledej_log "$VYRAZ" ;;
+  proces)  hledej_proces "$VYRAZ" ;;
+  port)    hledej_port "$VYRAZ" ;;
+  conf)    hledej_conf "$VYRAZ" ;;
+  web)
+    q=$(printf '%s' "$VYRAZ" | sed 's/%/%25/g; s/ /+/g; s/&/%26/g; s/#/%23/g; s/?/%3F/g')
+    xdg-open "${OMNISEARCH_URL}${q}" >/dev/null 2>&1 & disown ;;
+  vse)
+    nadpis "Soubory v $KOREN (max 20)"
+    vysl=$(hledej_soubory "$VYRAZ"); [[ -n $vysl ]] && head -n 20 <<<"$vysl" || echo "  nic"
+    nadpis "Systemd služby"
+    vysl=$(hledej_sluzby "$VYRAZ"); [[ -n $vysl ]] && echo "$vysl" || echo "  nic"
+    nadpis "Nainstalované balíčky"
+    pacman -Qs --color always -- "$VYRAZ" 2>/dev/null | head -n 20 || echo "  nic"
+    nadpis "Příkazy"
+    vysl=$(compgen -c | sort -u | grep -i -- "$VYRAZ" | head -n 15); [[ -n $vysl ]] && echo "$vysl" || echo "  nic"
+    printf '\n%sVíc: hledej d %q (obsah dokumentů), hledej b … (repozitáře), hledej -h%s\n' "$ZL" "$VYRAZ" "$R" ;;
+esac

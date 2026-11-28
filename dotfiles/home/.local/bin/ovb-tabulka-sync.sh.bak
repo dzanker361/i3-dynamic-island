@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# ovb-tabulka-sync.sh – bezpečná obousměrná synchronizace Prioritizace_ukolu.xlsx s Google Diskem.
+#
+# Princip (třícestné porovnání podle MD5):
+#   L = lokální soubor, R = soubor na Disku, B = verze, na které se obě strany naposledy shodly.
+#   L == R            -> nic
+#   L == B, R != B    -> změnil se Disk       -> stáhnout
+#   R == B, L != B    -> změnil se lokál      -> nahrát
+#   jinak (obojí se změnilo / B neznámé) -> KONFLIKT: vyhraje novější čas změny,
+#                                           přepsaná verze se uloží bokem + kritické upozornění
+# Nikdy se nepřepíše nic bez uložené kopie přepsané verze. Google Sheet se stejným názvem se ignoruje.
+#
+# Použití:  ovb-tabulka-sync.sh [--manual] [--dry-run]
+#   --manual   vypisuje na terminál, v případě běhu jiné instance počká až 120 s
+#   --dry-run  jen vypíše, co by udělal
+
+set -uo pipefail
+umask 077
+
+REMOTE_DIR="OVB Aktualne backup:_OVB/__Aktuálně/_Potenciál"
+NAME="Prioritizace_ukolu.xlsx"
+LOCAL_DIR="${OVB_LOCAL_DIR:-$HOME/Dokumenty/_OVB/__Aktuálně/_Potenciál}"
+LOCAL="$LOCAL_DIR/$NAME"
+REMOTE="$REMOTE_DIR/$NAME"
+
+STATE="$HOME/.local/state/ovb-tabulka-sync"
+OVER="$STATE/overwritten"
+LOG="$HOME/.local/share/ovb_tabulka_sync.log"
+KEEP=60
+MIN_AGE=15          # s – čerstvě měněný soubor (zápis právě probíhá) necháme na další běh
+FAILS_BEFORE_ALERT=3
+
+MANUAL=0; DRY=0
+for a in "$@"; do
+  case "$a" in
+    --manual) MANUAL=1 ;;
+    --dry-run) DRY=1; MANUAL=1 ;;
+  esac
+done
+
+RC=(rclone --drive-skip-gdocs --timeout 60s --contimeout 20s --retries 4 --low-level-retries 10)
+
+mkdir -p "$STATE" "$OVER" "$(dirname "$LOG")" "$LOCAL_DIR"
+
+# --- zámek ------------------------------------------------------------------
+exec 9>"$STATE/lock"
+if (( MANUAL )); then
+  flock -w 120 9 || { echo "Synchronizace už běží, zkuste to za chvíli."; exit 0; }
+else
+  flock -n 9 || exit 0
+fi
+
+ERR="$(mktemp -p "$STATE" err.XXXXXX)"
+trap 'rm -f "$ERR" "$STATE/incoming.xlsx"' EXIT
+
+# --- pomocné funkce -----------------------------------------------------------
+log() {
+  if [[ -f "$LOG" ]] && (( $(stat -c %s "$LOG") > 524288 )); then mv -f "$LOG" "$LOG.1"; fi
+  printf '[%s] %s\n' "$(date '+%F %T')" "$*" >>"$LOG"
+}
+say() { log "$*"; (( MANUAL )) && echo "$*"; return 0; }
+
+notify() {   # notify <urgency> <klíč> <minut_mezi_opakováním> <text>
+  local urg="$1" key="$2" every="$3" body="$4" f last now
+  f="$STATE/notified.$key"; now=$(date +%s); last=$(cat "$f" 2>/dev/null || echo 0)
+  (( now - last < every * 60 )) && return 0
+  echo "$now" >"$f"
+  command -v notify-send >/dev/null 2>&1 && notify-send -u "$urg" "OVB – tabulka" "$body" || true
+}
+
+fail_soft() {  # přechodná chyba (síť, Drive) – upozorní až po opakování
+  local n; n=$(( $(cat "$STATE/fails" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STATE/fails"
+  log "CHYBA ($n. v řadě): $1"; tail -n 4 "$ERR" 2>/dev/null | sed 's/^/    /' >>"$LOG"
+  (( MANUAL )) && { echo "CHYBA: $1"; tail -n 4 "$ERR" 2>/dev/null; }
+  (( n >= FAILS_BEFORE_ALERT )) && notify critical fail 60 "Synchronizace s Diskem selhává ($n× po sobě): $1. Log: $LOG"
+  exit 1
+}
+fail_hard() {  # chyba, která vyžaduje pozornost hned
+  log "CHYBA: $1"; (( MANUAL )) && echo "CHYBA: $1"
+  notify critical hard 30 "$1. Log: $LOG"
+  exit 1
+}
+ok_done() { echo 0 >"$STATE/fails"; date --iso-8601=seconds >"$STATE/last-ok"; exit 0; }
+
+md5() { md5sum -- "$1" | cut -d' ' -f1; }
+
+get_remote() {  # nastaví R_STATE (OK|MISSING|DUP), R_MD5, R_MTIME
+  local json info
+  json=$(timeout 120 "${RC[@]}" lsjson "$REMOTE_DIR" --files-only --max-depth 1 \
+         --include "/$NAME" --hash --hash-type md5 2>>"$ERR") || return 1
+  info=$(printf '%s' "$json" | python3 -I -c '
+import sys, json, re, datetime
+items = [x for x in json.load(sys.stdin) if x.get("Name") == "'"$NAME"'"]
+if not items: print("MISSING - 0")
+elif len(items) > 1: print("DUP - 0")
+else:
+    x = items[0]
+    t = re.sub(r"\.\d+", "", x["ModTime"]).replace("Z", "+00:00")
+    print("OK", x.get("Hashes", {}).get("md5") or "-", int(datetime.datetime.fromisoformat(t).timestamp()))
+') || return 1
+  read -r R_STATE R_MD5 R_MTIME <<<"$info"
+  [[ -n "${R_STATE:-}" ]]
+}
+
+keep_copy() {  # keep_copy <soubor> <štítek>
+  cp -p -- "$1" "$OVER/Prioritizace_ukolu_$(date +%Y%m%d_%H%M%S)_$2.xlsx"
+  # ponechat jen posledních $KEEP
+  ls -1t "$OVER"/Prioritizace_ukolu_*.xlsx 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f --
+}
+
+# --- zjištění stavu ----------------------------------------------------------
+get_remote || fail_soft "nelze zjistit stav souboru na Disku"
+[[ "$R_STATE" == DUP ]] && fail_hard "Na Disku jsou dva soubory $NAME (duplicitní název) – nutný zásah"
+[[ "$R_STATE" == OK && "$R_MD5" == "-" ]] && fail_soft "Disk nevrátil kontrolní součet souboru"
+
+now=$(date +%s)
+if [[ -f "$LOCAL" ]]; then L_MD5=$(md5 "$LOCAL"); L_MTIME=$(stat -c %Y -- "$LOCAL"); else L_MD5=""; L_MTIME=0; fi
+B=$(cat "$STATE/base.md5" 2>/dev/null || true)
+
+conflict=0
+if [[ "$R_STATE" == MISSING ]]; then
+  [[ -z "$L_MD5" ]] && fail_hard "Tabulka neexistuje ani lokálně, ani na Disku"
+  action=push
+elif [[ -z "$L_MD5" ]]; then
+  action=pull
+elif [[ "$L_MD5" == "$R_MD5" ]]; then
+  action=none
+elif [[ -n "$B" && "$B" == "$L_MD5" ]]; then
+  action=pull
+elif [[ -n "$B" && "$B" == "$R_MD5" ]]; then
+  action=push
+else
+  conflict=1
+  if (( L_MTIME >= R_MTIME )); then action=push; else action=pull; fi
+fi
+
+if [[ "$action" == none ]]; then
+  [[ "$B" != "$L_MD5" ]] && { echo "$L_MD5" >"$STATE/base.md5"; log "Soubory se shodují, základ uložen."; }
+  (( MANUAL )) && echo "Beze změny – lokál i Disk jsou shodné."
+  ok_done
+fi
+
+(( DRY )) && { echo "DRY-RUN: akce=$action konflikt=$conflict (L=$L_MD5 R=${R_MD5:-} B=$B)"; exit 0; }
+
+# --- pojistky ---------------------------------------------------------------
+if [[ -f "$LOCAL" ]] && (( now - L_MTIME < MIN_AGE )); then
+  say "Soubor se právě mění, akce ($action) odložena na další běh."; ok_done
+fi
+
+# --- stažení ------------------------------------------------------------------
+do_pull() {
+  if [[ -e "$LOCAL_DIR/.~lock.$NAME#" ]]; then
+    say "Tabulka je otevřená v LibreOffice – stažení odloženo."
+    notify normal locked 120 "Na Disku je novější tabulka, ale máte ji otevřenou. Zavřete ji a stáhne se sama."
+    ok_done
+  fi
+  local tmp="$STATE/incoming.xlsx"; rm -f -- "$tmp"
+  timeout 300 "${RC[@]}" copyto "$REMOTE" "$tmp" --checksum 2>>"$ERR" || fail_soft "stažení z Disku selhalo"
+  unzip -tq "$tmp" >/dev/null 2>&1 || { rm -f -- "$tmp"; fail_hard "Soubor stažený z Disku je poškozený, lokální verze zůstala beze změny"; }
+  [[ "$(md5 "$tmp")" == "$R_MD5" ]] || fail_soft "stažený soubor nesedí s kontrolním součtem Disku"
+  if [[ -f "$LOCAL" ]]; then
+    keep_copy "$LOCAL" "lokalni-pred-stazenim"
+    chmod --reference="$LOCAL" -- "$tmp"
+  else
+    chmod 644 -- "$tmp"
+  fi
+  mv -f -- "$tmp" "$LOCAL"
+  echo "$R_MD5" >"$STATE/base.md5"
+  if (( conflict )); then
+    say "KONFLIKT: změněno lokálně i na Disku; Disk je novější a byl stažen. Lokální verze uložena v $OVER"
+    notify critical conflict 5 "Tabulka byla změněna na dvou místech. Použita novější (z Disku), vaše lokální verze je uložena v $OVER"
+  else
+    say "Stažena novější verze z Disku."
+    notify normal pulled 1 "Tabulka byla aktualizována z Disku (novější verze)."
+  fi
+}
+
+# --- nahrání ------------------------------------------------------------------
+do_push() {
+  unzip -tq "$LOCAL" >/dev/null 2>&1 || fail_hard "Lokální tabulka je poškozená (neprošla kontrolou), nenahrávám ji na Disk"
+  if (( conflict )) && [[ "$R_STATE" == OK ]]; then
+    local safe="$OVER/Prioritizace_ukolu_$(date +%Y%m%d_%H%M%S)_drive-pred-prepsanim.xlsx"
+    timeout 300 "${RC[@]}" copyto "$REMOTE" "$safe" --checksum 2>>"$ERR" \
+      || fail_soft "nelze uložit kopii verze z Disku před přepsáním"
+  fi
+  timeout 300 "${RC[@]}" copyto "$LOCAL" "$REMOTE" --checksum 2>>"$ERR" || fail_soft "nahrání na Disk selhalo"
+  get_remote || fail_soft "nahráno, ale nelze ověřit výsledek"
+  [[ "$R_MD5" == "$L_MD5" ]] || fail_soft "po nahrání nesedí kontrolní součet"
+  echo "$L_MD5" >"$STATE/base.md5"
+  if (( conflict )); then
+    say "KONFLIKT: změněno lokálně i na Disku; lokální verze je novější a byla nahrána. Verze z Disku uložena v $OVER"
+    notify critical conflict 5 "Tabulka byla změněna na dvou místech. Použita novější (lokální), verze z Disku je uložena v $OVER"
+  else
+    say "Nahrána novější lokální verze na Disk."
+  fi
+}
+
+case "$action" in
+  pull) do_pull ;;
+  push) do_push ;;
+esac
+ok_done

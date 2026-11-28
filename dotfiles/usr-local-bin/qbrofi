@@ -1,0 +1,7 @@
+#!/bin/bash
+query=$(rofi -dmenu -p "🌐 " \
+    -theme-str 'window {width: 30%; height: 80px;} listview {enabled: false;}')
+
+[ -z "$query" ] && exit
+
+qutebrowser ":open -t $query" &

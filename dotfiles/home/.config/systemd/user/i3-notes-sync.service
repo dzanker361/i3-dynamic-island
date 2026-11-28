@@ -1,0 +1,8 @@
+[Unit]
+Description=Bezpečná synchronizace zápisníku i3 Island přes rclone
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/i3-notes-sync

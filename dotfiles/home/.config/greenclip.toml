@@ -1,0 +1,16 @@
+[greenclip]
+  history_file = "~/.local/share/greenclip.history"
+  max_history_length = 50
+  max_selection_size_bytes = 0
+  trim_space_from_selection = true
+  image_cache_directory = "/tmp/greenclip"
+  blacklisted_applications = []
+  enable_image_support = false
+  use_primary_selection_as_input = false
+  static_history = [
+    "david.luza@ovbmail.cz",
+    "david.luza@email.cz",
+    "dzankerer@gmail.com",
+    "Pobřežní 46, Praha 8, 18600",
+    "Voskovcova 1034/20, Praha 5, 15000",
+  ]

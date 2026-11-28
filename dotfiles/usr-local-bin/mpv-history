@@ -1,0 +1,16 @@
+#!/bin/bash
+URL="$1"
+HISTORY_FILE="$HOME/.local/share/mpv-url-history"
+
+# Získej název videa (s fallbackem pokud selže)
+TITLE=$(yt-dlp --get-title "$URL" 2>/dev/null || echo "neznámý název")
+
+# Ulož s timestampem a názvem
+echo "$(date '+%Y-%m-%d %H:%M')  $TITLE  |  $URL" >> "$HISTORY_FILE"
+
+/usr/bin/mpv --cache=yes \
+  --demuxer-max-bytes=50MiB \
+  --demuxer-readahead-secs=30 \
+  --video-sync=audio \
+  --ytdl-format="bestvideo[height<=720]+bestaudio/best[height<=720]" \
+  "$URL"

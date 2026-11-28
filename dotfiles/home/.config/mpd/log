@@ -1,0 +1,712 @@
+2026-02-28T12:44:03 exception: Failed to open "/home/dl/.config/mpd/state": No such file or directory
+2026-02-28T12:45:10 exception: Failed to open /home/dl/.config/mpd/playlists: No such file or directory
+2026-02-28T12:45:17 exception: Failed to open /home/dl/.config/mpd/playlists: No such file or directory
+2026-02-28T12:46:43 exception: No such directory
+2026-02-28T12:47:51 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+[src/libmpg123/layer1.c:check_balloc():30] error: Illegal bit allocation value.
+[src/libmpg123/layer1.c:INT123_do_layer1():228] error: Aborting layer I decoding after step one.
+Note: Illegal Audio-MPEG-Header 0x61ad01d0 at offset 546.
+Note: Trying to resync...
+Note: Skipped 307 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-02-28T12:47:56 mpg123: mpg123_read() failed: A generic mpg123 error.
+Note: Illegal Audio-MPEG-Header 0xfcdd7904 at offset 428.
+Note: Trying to resync...
+Note: Skipped 57 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-02-28T12:47:57 mpg123: mpg123_read() failed: Message: Prepare for a changed audio format (query the new one)!
+2026-02-28T12:47:57 player: played "https://stream.nightride.fm/chillsynth.mp3"
+2026-02-28T12:48:00 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-02-28T12:48:03 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-02-28T12:48:05 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-02-28T12:49:38 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-02-28T13:04:50 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T13:07:10 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-02-28T13:07:36 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T13:07:36 exception: Failed to decode "https://ice5.somafm.com/defcon-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-02-28T13:07:36 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-02-28T14:43:11 update: added Hackish/Programming ▫️ Coding ▫️ Hacking ▫️ Designing Music 🦠 [AF8LSurfct4].mp3
+2026-02-28T14:43:11 update: added Hackish/Hacking __ Programming __ Coding Music → Nanotech Vortex 🧊 #5 [0AAL6XObi-U].mp3
+2026-02-28T14:43:11 update: added Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3
+2026-02-28T14:43:11 update: added Hackish/Programming  Coding  Hacking music vol.16 (CONNECTION LOST).mp3
+2026-02-28T14:43:11 update: added Hackish/Programming  Coding  Hacking music vol.18 (ANONYMOUS HEADQUARTERS).mp3
+2026-02-28T14:43:11 update: added Hackish/Dark Music for Work  Night Hacking Mix.mp3
+2026-02-28T14:43:15 exception: No such directory
+2026-02-28T14:44:02 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T14:45:03 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-02-28T18:31:30 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T18:51:35 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-02-28T19:06:04 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T19:10:21 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-02-28T20:53:31 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T20:56:14 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-02-28T21:51:32 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T22:01:09 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-02-28T22:04:16 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-02-28T22:08:05 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-03-01T15:23:17 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-01T15:33:19 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-03-01T17:25:26 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-01T17:59:32 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-03-01T18:20:39 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-01T18:34:30 player: played "Hackish/Music for Deep Intense Focus of Work and Long Hours of Peak Performance - Uplifting Brainwaves (128k).mp3"
+2026-03-02T09:49:31 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-02T09:52:08 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-02T09:58:44 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-02T12:20:01 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-02T14:52:18 player: played "Hackish/Programming  Coding  Hacking music vol.18 (ANONYMOUS HEADQUARTERS).mp3"
+[src/libmpg123/layer1.c:check_balloc():30] error: Illegal bit allocation value.
+[src/libmpg123/layer1.c:INT123_do_layer1():228] error: Aborting layer I decoding after step one.
+Note: Illegal Audio-MPEG-Header 0x59727b0d at offset 518.
+Note: Trying to resync...
+Note: Skipped 526 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-03-02T16:08:21 mpg123: mpg123_read() failed: Message: Prepare for a changed audio format (query the new one)!
+2026-03-02T16:08:21 player: played "https://stream.nightride.fm/nightride.mp3"
+2026-03-02T16:08:27 mpg123: mpg123_read() failed: A generic mpg123 error.
+[src/libmpg123/layer1.c:check_balloc():30] error: Illegal bit allocation value.
+[src/libmpg123/layer1.c:INT123_do_layer1():228] error: Aborting layer I decoding after step one.
+Note: Illegal Audio-MPEG-Header 0xa0a098ce at offset 530.
+Note: Trying to resync...
+Note: Skipped 172 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-03-02T16:08:32 mpg123: mpg123_read() failed: Message: Prepare for a changed audio format (query the new one)!
+2026-03-02T16:08:39 player: played "https://stream.rekt.network/rekt.mp3"
+2026-03-02T16:08:49 exception: Failed to decode "https://icecast.gttradio.com/mp3_gtt_320k"; got HTTP status 404
+2026-03-02T16:08:49 player: played "https://icecast.gttradio.com/mp3_gtt_320k"
+2026-03-02T16:08:49 exception: Failed to decode "https://icecast.gttradio.com/mp3_gtt_320k"; got HTTP status 404
+2026-03-02T17:05:40 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-02T17:05:40 player: played "https://stream.nightride.fm/chillsynth.mp3"
+2026-03-02T21:17:46 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-02T21:17:46 exception: Failed to decode "https://stream.nightride.fm/chillsynth.mp3"; Could not resolve host: stream.nightride.fm: Could not resolve hostname
+2026-03-02T21:17:46 player: played "https://stream.nightride.fm/chillsynth.mp3"
+2026-03-03T15:52:56 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T15:58:07 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-03T15:58:07 player: played "https://stream.rekt.network/rekt.mp3"
+2026-03-03T15:58:46 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+[src/libmpg123/layer1.c:check_balloc():30] error: Illegal bit allocation value.
+[src/libmpg123/layer1.c:INT123_do_layer1():228] error: Aborting layer I decoding after step one.
+Note: Illegal Audio-MPEG-Header 0x5595d2e1 at offset 995.
+Note: Trying to resync...
+Note: Skipped 534 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-03-03T15:58:52 mpg123: mpg123_read() failed: Message: Prepare for a changed audio format (query the new one)!
+2026-03-03T15:58:52 player: played "https://stream.rekt.network/rekt.mp3"
+2026-03-03T15:59:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:54 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:54 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T15:59:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:00:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-03T16:01:57 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T16:02:50 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T16:04:46 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T16:05:20 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T16:09:29 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T16:09:57 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T16:28:45 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T20:14:54 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T20:41:05 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T20:41:33 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T20:43:14 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T21:01:34 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T21:20:13 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-03T21:20:41 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-03T21:20:41 exception: Failed to decode "https://ice5.somafm.com/digitalis-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-03-03T21:20:41 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+2026-03-04T14:53:13 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-04T14:53:23 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-04T15:07:10 exception: Recv failure: Connection reset by peer: Failure when receiving data from the peer
+2026-03-04T15:07:32 player: played "https://ice5.somafm.com/digitalis-128-mp3"
+[src/libmpg123/layer1.c:check_balloc():30] error: Illegal bit allocation value.
+[src/libmpg123/layer1.c:INT123_do_layer1():228] error: Aborting layer I decoding after step one.
+Note: Illegal Audio-MPEG-Header 0x295e6a0c at offset 655.
+Note: Trying to resync...
+Note: Skipped 139 bytes in input.
+
+Warning: Big change from first (MPEG version, layer, rate). Frankenstein stream?
+2026-03-04T15:16:40 mpg123: mpg123_read() failed: Message: Prepare for a changed audio format (query the new one)!
+2026-03-04T15:16:40 player: played "https://stream.nightride.fm/darksynth.mp3"
+2026-03-04T15:58:17 player: played "https://stream.rekt.network/rekt.mp3"
+2026-03-05T09:39:13 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-05T10:00:25 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T11:04:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:36 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:37 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:38 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:39 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:40 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:41 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:42 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:43 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:44 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:45 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:46 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:47 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:48 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:49 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:50 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:51 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:52 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:53 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:54 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:54 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:54 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:55 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:56 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:57 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:58 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:04:59 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:00 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:01 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:03 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:04 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:05 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:06 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:07 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:08 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:09 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:10 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:11 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:12 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:13 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:14 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:15 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:16 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:17 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:18 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:19 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:20 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:21 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:22 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:23 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:24 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:25 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:26 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:27 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:28 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:29 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:30 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:31 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:32 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:33 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:34 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:35 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T11:05:36 exception: OpenSSL SSL_read: OpenSSL/3.6.1: error:0A000126:SSL routines::unexpected eof while reading, errno 0: Failure when receiving data from the peer
+2026-03-05T11:05:47 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T11:19:45 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T11:20:15 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-05T11:23:17 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T11:23:53 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-05T12:04:53 exception: Recv failure: Connection reset by peer: Failure when receiving data from the peer
+2026-03-05T12:05:15 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T14:36:02 pipewire_output: Decoder is too slow; playing silence to avoid xrun
+2026-03-05T14:37:04 exception: Recv failure: Connection reset by peer: Failure when receiving data from the peer
+2026-03-05T14:37:26 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T14:40:01 exception: Failed to decode "https://icecast.gttradio.com/mp3_gtt_320k"; got HTTP status 404
+2026-03-05T14:40:01 player: played "https://icecast.gttradio.com/mp3_gtt_320k"
+2026-03-05T14:40:01 exception: Failed to decode "https://icecast.gttradio.com/mp3_gtt_320k"; got HTTP status 404
+2026-03-05T14:40:16 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T14:42:15 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T16:07:20 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T16:07:25 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T16:28:00 mpg123: mpg123_read() failed: A generic mpg123 error.
+2026-03-05T18:07:01 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-05T20:53:22 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-05T20:53:22 exception: Failed to decode "https://ice5.somafm.com/defcon-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-03-05T20:53:22 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T10:19:15 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T10:19:57 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T15:16:18 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T15:16:18 exception: Failed to decode "https://ice5.somafm.com/defcon-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-03-07T15:16:18 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T15:39:58 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T15:40:33 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T16:35:40 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T17:08:36 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T17:13:11 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T19:58:32 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T19:58:32 exception: Failed to decode "https://ice5.somafm.com/defcon-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-03-07T19:58:32 player: played "https://ice5.somafm.com/defcon-128-mp3"
+2026-03-07T20:16:58 player: played "https://ice5.somafm.com/deepspaceone-128-mp3"
+2026-03-07T20:17:28 server_socket: bind to '0.0.0.0:8000' failed (continuing anyway, because binding to '[::]:8000' succeeded): Failed to bind socket: Address already in use
+2026-03-07T20:17:28 exception: Failed to decode "https://ice5.somafm.com/deepspaceone-128-mp3"; Could not resolve host: ice5.somafm.com: Could not resolve hostname
+2026-03-07T20:17:28 player: played "https://ice5.somafm.com/deepspaceone-128-mp3"

@@ -1,0 +1,54 @@
+#!/usr/bin/python3
+"""Show Rofi cursor menu on right-button release over the X11 root window.
+
+Does not grab the mouse: normal application right clicks are preserved.
+"""
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+from Xlib import X, display
+
+HOME = Path.home()
+LOCK = HOME / ".local/state/i3-cursor/rightclick.lock"
+MENU = HOME / ".local/bin/i3-cursor-menu"
+
+
+def main():
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK.open("w") as fd:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        dpy = display.Display()
+        root = dpy.screen().root
+        # Listen passively. We do not use XGrabButton, so programs retain
+        # their ordinary context menus. Check child to ignore propagated events.
+        root.change_attributes(event_mask=X.ButtonReleaseMask)
+        dpy.flush()
+        try:
+            while True:
+                event = dpy.next_event()
+                if event.type != X.ButtonRelease or event.detail != 3:
+                    continue
+                child = getattr(event, "child", None)
+                child_id = getattr(child, "id", child)
+                if child_id not in (None, 0, X.NONE):
+                    continue
+                if (HOME / ".config/i3-cursor/disable-rightclick").exists():
+                    continue
+                if MENU.is_file():
+                    subprocess.Popen([str(MENU)], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        finally:
+            dpy.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"i3 cursor right-click: {exc}", file=sys.stderr)
+        sys.exit(1)

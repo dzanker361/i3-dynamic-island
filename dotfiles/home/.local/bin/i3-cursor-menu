@@ -1,0 +1,290 @@
+#!/usr/bin/python3
+"""Switch installed X11 cursor themes in i3, GTK 2/3/4 and XSETTINGS.
+
+No configuration is changed merely by listing themes. User-scoped only.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG = HOME / ".config/i3-cursor"
+STATE = HOME / ".local/state/i3-cursor"
+SETTINGS = CONFIG / "selection.json"
+ICON_DIRS = [HOME / ".local/share/icons", HOME / ".icons", Path("/usr/share/icons")]
+
+
+def notify(title, message):
+    if shutil.which("notify-send") and os.environ.get("DISPLAY"):
+        subprocess.Popen(["notify-send", "-t", "3500", title, message],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def themes():
+    found = {}
+    for parent in ICON_DIRS:
+        if not parent.is_dir():
+            continue
+        for directory in sorted(parent.iterdir(), key=lambda p: p.name.casefold()):
+            if not directory.is_dir() or directory.name.lower() == "default":
+                continue
+            cursor_dir = directory / "cursors"
+            if cursor_dir.is_dir() and any((cursor_dir / n).is_file() for n in ("left_ptr", "default")):
+                found.setdefault(directory.name, directory)
+    return dict(sorted(found.items(), key=lambda kv: kv[0].casefold()))
+
+
+def current():
+    try:
+        data = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        return str(data.get("theme", "")), int(data.get("size", 24))
+    except (OSError, ValueError, TypeError):
+        return "", 32
+
+
+def backup(path):
+    """Retain a one-time original of each existing regular file or symlink."""
+    if not path.exists() and not path.is_symlink():
+        return
+    try:
+        rel = path.relative_to(HOME)
+    except ValueError:
+        return
+    dest = STATE / "backups" / rel
+    if dest.exists() or dest.is_symlink():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        dest.symlink_to(os.readlink(path))
+    elif path.is_file():
+        shutil.copy2(path, dest)
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.read_text(encoding="utf-8", errors="replace") == data:
+        return
+    backup(path)
+    tmp = path.with_name(path.name + ".cursor-menu.tmp")
+    tmp.write_text(data, encoding="utf-8")
+    tmp.replace(path)
+
+
+def set_symlink(link, target):
+    if link.is_symlink() and link.resolve() == target.resolve():
+        return
+    if link.exists() and not link.is_symlink():
+        print(f"UPOZORNĚNÍ: ponechávám existující složku {link}; nepřepisuji obsah.", file=sys.stderr)
+        return
+    backup(link)
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to(target)
+
+
+def set_gtk_ini(path, theme, size):
+    source = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    lines = [line for line in source.splitlines()
+             if not re.match(r'^\s*gtk-cursor-theme-(name|size)\s*=', line)]
+    header = next((i for i, line in enumerate(lines) if re.match(r'^\s*\[Settings\]\s*$', line)), None)
+    properties = [f"gtk-cursor-theme-name={theme}", f"gtk-cursor-theme-size={size}"]
+    if header is None:
+        lines += ([""] if lines else []) + ["[Settings]"] + properties
+    else:
+        lines[header + 1:header + 1] = properties
+    write(path, "\n".join(lines) + "\n")
+
+
+def edit_line_settings(path, pattern, new_lines):
+    source = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    lines = [line for line in source.splitlines() if not re.match(pattern, line)]
+    lines += ([""] if lines else []) + new_lines
+    write(path, "\n".join(lines) + "\n")
+
+
+def apply_root(theme, size, directory):
+    if not os.environ.get("DISPLAY") or not shutil.which("xsetroot"):
+        return
+    path = directory / "cursors"
+    for candidate in ("left_ptr", "default"):
+        file = path / candidate
+        if file.is_file():
+            completed = subprocess.run(["xsetroot", "-xcf", str(file), str(size)], capture_output=True, text=True)
+            if completed.returncode != 0:
+                print("Nelze změnit kurzor na ploše:", completed.stderr.strip(), file=sys.stderr)
+            return
+
+
+def xsettings_refresh():
+    if not os.environ.get("DISPLAY") or not shutil.which("xsettingsd"):
+        return
+    # xsettingsd has no documented live-reload switch. Restart the instance
+    # belonging to this user (not a system-level service).
+    if shutil.which("pkill"):
+        subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "xsettingsd"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(["xsettingsd"], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def set_theme(name, size=32, quiet=False):
+    all_themes = themes()
+    if name not in all_themes:
+        print(f"Téma '{name}' nebylo nalezeno. Dostupná: {', '.join(all_themes)}", file=sys.stderr)
+        return 2
+    if size < 16 or size > 96:
+        print("Velikost musí být 16–96 px.", file=sys.stderr)
+        return 2
+    theme_dir = all_themes[name]
+    write(SETTINGS, json.dumps({"theme": name, "size": size}, ensure_ascii=False, indent=2) + "\n")
+    # Xcursor default fallback: fix leftover Sweet->default symlink too.
+    for base in (HOME / ".icons", HOME / ".local/share/icons"):
+        default = base / "default"
+        if default.is_symlink():
+            print(f"UPOZORNĚNÍ: {default} je odkaz, přeskočeno.", file=sys.stderr)
+            continue
+        default.mkdir(parents=True, exist_ok=True)
+        write(default / "index.theme", f"[Icon Theme]\nInherits={name}\n")
+        set_symlink(default / "cursors", theme_dir / "cursors")
+    edit_line_settings(
+        HOME / ".Xresources", r'^\s*Xcursor\.(theme|size|theme_core)\s*:',
+        [f"Xcursor.theme: {name}", f"Xcursor.size: {size}", "Xcursor.theme_core: true"])
+    edit_line_settings(
+        HOME / ".gtkrc-2.0", r'^\s*gtk-cursor-theme-(name|size)\s*=',
+        [f'gtk-cursor-theme-name="{name}"', f"gtk-cursor-theme-size={size}"])
+    for v in ("3.0", "4.0"):
+        set_gtk_ini(HOME / ".config" / f"gtk-{v}" / "settings.ini", name, size)
+    edit_line_settings(
+        HOME / ".config/xsettingsd/xsettingsd.conf", r'^\s*Gtk/CursorTheme(Name|Size)\s+',
+        [f'Gtk/CursorThemeName "{name}"', f"Gtk/CursorThemeSize {size}"])
+    if shutil.which("gsettings"):
+        for key, value in (("cursor-theme", name), ("cursor-size", str(size))):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.environ.get("DISPLAY") and shutil.which("xrdb"):
+        subprocess.run(["xrdb", "-merge", str(HOME / ".Xresources")], check=False)
+    apply_root(name, size, theme_dir)
+    xsettings_refresh()
+    if not quiet:
+        print(f"✓ Nastaveno: {name} ({size} px)")
+        print("Běžící aplikace včetně Chrome mohou vyžadovat úplné ukončení a nové spuštění.")
+        notify("Kurzor i3", f"Nastaven: {name}, {size} px")
+    return 0
+
+
+def do_menu():
+    names = list(themes())
+    if not names:
+        notify("Kurzor i3", "Nebyla nalezena žádná témata kurzorů.")
+        return 1
+    if not shutil.which("rofi"):
+        print("Chybí rofi. Instalace: sudo pacman -S rofi", file=sys.stderr)
+        return 1
+    current_theme, size = current()
+    options = [f"⚙  Velikost kurzoru: {size} px"] + [
+        f"{'✓' if name == current_theme else ' '}  {name}" for name in names
+    ]
+    result = subprocess.run(
+        ["rofi", "-no-config", "-dmenu", "-no-custom", "-format", "i", "-i", "-monitor", "-1",
+         "-p", "Kurzor i3", "-lines", str(min(6, len(options))),
+         "-theme", str(CONFIG / "menu.rasi")],
+        input="\n".join(options) + "\n", text=True, capture_output=True)
+    if result.returncode != 0:
+        return 0
+    try:
+        index = int(result.stdout.strip())
+    except ValueError:
+        return 1
+    if index == 0:
+        sizes = [16, 20, 24, 28, 32, 36, 40, 48, 64]
+        response = subprocess.run(
+            ["rofi", "-no-config", "-dmenu", "-no-custom", "-format", "i", "-i", "-monitor", "-1",
+             "-p", "Velikost kurzoru", "-theme", str(CONFIG / "menu.rasi")],
+            input="\n".join(f"{v} px" for v in sizes) + "\n",
+            text=True, capture_output=True)
+        if response.returncode == 0 and current_theme in themes():
+            try:
+                return set_theme(current_theme, sizes[int(response.stdout.strip())])
+            except (ValueError, IndexError):
+                return 1
+        return 0
+    if 1 <= index <= len(names):
+        return set_theme(names[index - 1], size)
+    return 1
+
+
+def choose_initial():
+    installed = themes()
+    if not installed:
+        return 1
+    existing, sz = current()
+    if existing in installed:
+        return set_theme(existing, sz, quiet=True)
+    # Prefer previously selected Catppuccin when present; otherwise the
+    # existing Xresources theme, which the user chose before installation.
+    preferred = next((n for n in installed if "catppuccin-mocha-mauve" in n.casefold()), None)
+    if preferred:
+        return set_theme(preferred, 32, quiet=True)
+    xr = HOME / ".Xresources"
+    if xr.exists():
+        for line in reversed(xr.read_text(encoding="utf-8", errors="replace").splitlines()):
+            match = re.match(r'^\s*Xcursor\.theme\s*:\s*(\S+)', line)
+            if match and match.group(1) in installed:
+                return set_theme(match.group(1), 32, quiet=True)
+    return set_theme(next(iter(installed)), 32, quiet=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Menu výběru kurzorů v i3")
+    g = parser.add_mutually_exclusive_group()
+    g.add_argument("--list", action="store_true", help="vypsat témata")
+    g.add_argument("--set", metavar="NÁZEV", help="nastavit téma")
+    g.add_argument("--root-only", action="store_true", help="použít kurzor na plochu")
+    g.add_argument("--status", action="store_true", help="aktuální stav")
+    g.add_argument("--init", action="store_true", help="počáteční nastavení")
+    g.add_argument("--enable-rightclick", action="store_true", help="zapnout menu pravým tlačítkem na ploše")
+    g.add_argument("--disable-rightclick", action="store_true", help="vypnout menu pravým tlačítkem na ploše")
+    parser.add_argument("--size", type=int, default=None, help="velikost kurzoru v px")
+    args = parser.parse_args()
+    theme, size = current()
+    if args.disable_rightclick:
+        CONFIG.mkdir(parents=True, exist_ok=True)
+        (CONFIG / "disable-rightclick").touch()
+        print("Menu na pravé tlačítko je vypnuté. Zkratka dál funguje.")
+        return 0
+    if args.enable_rightclick:
+        (CONFIG / "disable-rightclick").unlink(missing_ok=True)
+        print("Menu na pravé tlačítko je zapnuté.")
+        return 0
+    if args.list:
+        for name in themes():
+            print(f"{'*' if name == theme else ' '} {name}")
+        return 0
+    if args.status:
+        print(f"{theme or '(nenastaveno)'} / {size} px")
+        return 0
+    if args.init:
+        return choose_initial()
+    if args.root_only:
+        directory = themes().get(theme)
+        if directory:
+            apply_root(theme, size, directory)
+        return 0
+    if args.set:
+        return set_theme(args.set, args.size or size)
+    return do_menu()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as exc:
+        print(f"Chyba správce kurzorů: {exc}", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,169 @@
+# =====================================================
+#  sxhkd config — MacBook (i3, $mod = Super/Mod4)
+# =====================================================
+
+# ===== APLIKACE =====
+
+super + r
+      alacritty -e /home/dl/.local/bin/hermes
+
+# Cheat sheet help
+#ctrl + a
+#    	qutebrowser "file:///home/dl/.config/qutebrowser/cheatsheet_macbook.html"
+
+# Neovim
+super + n
+    	alacritty -e nvim
+
+# Theme picker
+super + alt + t
+   	/home/dl/.config/polybar/theme-rofi.sh
+
+# Dynamic Island – 30min časovač
+super + shift + t
+    ~/.local/bin/i3-island-timer-30
+
+# Rofi spouštěč
+super + d
+#	diktuj
+        rofi -show drun -modi "drun,run,filebrowser" -show-icons
+
+# Rofi filebrowser
+alt + f
+    	rofi -show filebrowser -modi "drun,run,filebrowser" -show-icons
+
+# Naposledy otevřené soubory (fr) v plovoucím terminálu
+# Po otevření souboru se okno zavře; po Ctrl-D / Ctrl-E zůstane terminál otevřený v té složce
+super + f
+	alacritty --class fr-float -e zsh -ic 'fr; [[ $PWD != $HOME ]] && exec zsh'
+
+# Qutebrowser rofi search
+#super + r
+#    	/usr/local/bin/qbrofi
+
+# Terminál (st)
+super + x
+	alacritty
+
+# Prohlížeč (qutebrowser)
+super + w
+	firefox
+
+# Ranger v terminálu
+super + e
+	alacritty -e ranger "$HOME/Dokumenty/_OVB"
+
+# Island – klientské složky
+super + shift + e
+  python3 ~/.local/libexec/dwm-island/island-client-search.py
+
+# Thunar v terminálu
+super + ctrl + e
+	thunar
+
+# signal-desktop
+super + g
+  signal-desktop
+
+# Move windows to new workspace
+super + c
+	next-empty-workspace.sh
+
+# Google Keep
+#super + f
+#	qutebrowser keep.google.com
+
+# Dokumenty (zathura)
+alt + a
+	zathura '/home/dl/Dokumenty/_OVB/_eAnalyza/eAnalyza.pdf'
+
+alt + r
+	zathura '/home/dl/Dokumenty/_OVB/_eAnalyza/Referenční desky.pdf'
+
+
+alt + i
+	atril '/home/dl/Dokumenty/_OVB/_Investice/investicni_dotaznik.pdf'
+
+# Google Chrome
+super + ctrl + Return
+	google-chrome-stable
+
+# Clipboard (greenclip) — Alt+v
+alt + v
+	rofi -modi "clipboard:greenclip print" -show clipboard -show-icons
+
+# Window switcher — Alt+Tab
+# alt + Tab
+#	rofi -show window
+
+# ===== SYSTÉM =====
+
+# Restart systému
+super + ctrl + BackSpace
+	shutdown -r +0
+
+# Vypnutí systému
+super + ctrl + Escape
+	shutdown +0
+
+# Odhlášení
+super + ctrl + l
+	/usr/local/bin/lock-screen.sh
+
+# Změna wallpaperu
+alt + n
+	~/.local/bin/change-wallpaper.sh
+
+# Screenshot levého monitoru (DP-2 1920x1080)
+alt + ctrl + p
+    maim -g 1920x1080+0+0 ~/Pictures/ScreenShots/$(date +%Y-%m-%d_%H-%M-%S).png && notify-send "Screenshot" "Levý monitor uložen"
+
+# Screenshot pravého monitoru (eDP-1 2304x1440)
+alt + p
+    ~/.local/bin/shot-edp
+
+# Přepnutí klávesnice
+super + space
+	/usr/local/bin/switch-keyboard.sh
+
+# Zamčení obrazovky
+super + o
+	/usr/local/bin/lock-screen.sh
+
+# ===== MÉDIA =====
+
+XF86AudioPlay
+	mpc toggle
+
+XF86AudioStop
+	mpc stop
+
+XF86AudioPrev
+	mpc prev
+
+XF86AudioNext
+	mpc next
+
+XF86AudioRaiseVolume
+    pactl set-sink-volume @DEFAULT_SINK@ +3% && notify-send -t 2000 -h string:x-canonical-private-synchronous:volume "Vol: $(pactl get-sink-volume @DEFAULT_SINK@ | grep -oP '\d+%' | head -1)"
+
+XF86AudioLowerVolume
+    pactl set-sink-volume @DEFAULT_SINK@ -3% && notify-send -t 2000 -h string:x-canonical-private-synchronous:volume "Vol: $(pactl get-sink-volume @DEFAULT_SINK@ | grep -oP '\d+%' | head -1)"
+
+XF86AudioMute
+    pactl set-sink-mute @DEFAULT_SINK@ toggle && notify-send -t 2000 -h string:x-canonical-private-synchronous:volume "Vol: $(pactl get-sink-volume @DEFAULT_SINK@ | grep -oP '\d+%' | head -1)"
+
+
+# ===== BRIGHTNESS =====
+
+XF86MonBrightnessUp
+	brightnessctl set 10%+
+
+XF86MonBrightnessDown
+	brightnessctl set 10%-
+
+XF86KbdBrightnessUp
+	brightnessctl -d 'spi::kbd_backlight' set 10%+
+
+XF86KbdBrightnessDown
+	brightnessctl -d 'spi::kbd_backlight' set 10%-

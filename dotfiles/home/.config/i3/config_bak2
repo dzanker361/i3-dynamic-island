@@ -1,0 +1,255 @@
+# ===== MOD KEY =====
+set $mod Mod4
+
+
+# ===== FONT =====
+font pango: "Commit Mono 18, Noto Color Emoji:style=Regular:size=16"
+
+# ===== ZÁKLADNÍ CHOVÁNÍ =====
+workspace_auto_back_and_forth yes
+focus_follows_mouse yes
+focus_on_window_activation smart
+floating_modifier $mod
+tiling_drag modifier
+mouse_warping output
+popup_during_fullscreen smart
+title_align center
+
+# ===== GAPS & BORDERS =====
+gaps inner 5
+gaps outer 3
+
+for_window [class=".*"] border pixel 1
+
+include ~/.config/i3/themes/active.conf
+
+# ===== WORKSPACES =====
+set $ws1 "1"
+set $ws2 "2"
+set $ws3 "3"
+set $ws4 "4"
+set $ws5 "5"
+set $ws6 "6"
+set $ws7 "7"
+set $ws8 "8"
+set $ws9 "9"
+
+
+# ===== MONITOR ASSIGNMENT =====
+workspace $ws1 output eDP-1
+workspace $ws2 output eDP-1
+workspace $ws3 output eDP-1
+workspace $ws4 output eDP-1
+workspace $ws5 output eDP-1
+
+workspace $ws6 output DP-2
+workspace $ws7 output DP-2
+workspace $ws8 output DP-2
+workspace $ws9 output DP-2
+
+
+# ===== PRAVIDLA OKEN =====
+# Prohlížeče dokumentů a obrázků – širší layout
+for_window [class="Zathura|Atril|Libreoffice|Eog|Feh|Okular|Sxiv|imv"] resize set width 66 ppt
+
+# Floating dialogy
+for_window [window_role="pop-up"]      floating enable, move absolute position center
+for_window [window_role="task_dialog"] floating enable, move absolute position center
+for_window [instance="qute-filechooser"] floating enable, border normal
+no_focus   [window_role="pop-up"]
+no_focus   [window_role="task_dialog"]
+
+# MPV – floating, centrované, sticky
+for_window [class="mpv"] floating enable, resize set 1200 700, move position center
+
+
+# ===== AUTOSTART =====
+exec        --no-startup-id dunst
+exec        --no-startup-id unclutter
+exec        --no-startup-id greenclip daemon
+#exec        --no-startup-id xrdb -merge ~/.Xresources
+exec        --no-startup-id /usr/bin/kdeconnectd
+exec        --no-startup-id sleep 2 && autorandr --change
+exec        --no-startup-id sleep 4 && /usr/local/bin/change-wall.sh
+#exec        --no-startup-id ~/.local/bin/pomodoro.py daemon
+exec        --no-startup-id /usr/local/bin/ovb_pull_if_newer.sh
+
+# Spouští se vždy
+exec_always --no-startup-id pkill autotiling; autotiling
+exec_always --no-startup-id pkill picom; picom --config ~/.config/picom/picom.conf
+exec_always --no-startup-id pkill sxhkd; sxhkd
+exec_always --no-startup-id pkill polybar; polybar main & polybar secondary &
+exec_always --no-startup-id setxkbmap -layout cz -option caps:escape_shifted_capslock
+
+# Redshift
+exec --no-startup-id systemctl --user import-environment DISPLAY XAUTHORITY && systemctl --user restart redshift
+
+# Scratchpad aplikace
+exec --no-startup-id sleep 3 && (pgrep -x ferdium || ferdium)
+exec --no-startup-id sleep 2 && alacritty --class ncmpcpp-scratch -e ncmpcpp
+
+# ALACRITTY SCRATCHPAD TERMINÁL
+exec_always --no-startup-id alacritty --class alacritty-dropdown -e zsh
+for_window [class="alacritty-dropdown"] \
+    floating enable, \
+    resize set 60 ppt 60 ppt, \
+    focus_on_window_activation smart
+
+exec_always --no-startup-id sleep 1 && i3-msg '[class="alacritty-dropdown"] move scratchpad'
+
+bindsym $mod+a [class="alacritty-dropdown"] scratchpad show
+
+# Automatické zamčení – 18 min dim, po 2 min zamčení
+exec --no-startup-id xidlehook \
+  --not-when-fullscreen \
+  --not-when-audio \
+  --timer 1080 \
+    'xrandr --output eDP-1 --brightness 0.3' \
+    'xrandr --output eDP-1 --brightness 1' \
+  --timer 120 \
+    'xset dpms force off && /usr/local/bin/lock-screen.sh' \
+    ''
+
+
+# ===== FOKUS =====
+bindsym $mod+h focus left
+bindsym $mod+j focus down
+bindsym $mod+k focus up
+bindsym $mod+l focus right
+
+
+# ===== PŘESUN OKEN =====
+bindsym $mod+Ctrl+h move left
+bindsym $mod+Ctrl+j move down
+bindsym $mod+Ctrl+k move up
+bindsym $mod+Ctrl+l move right
+
+
+# ===== LAYOUT =====
+bindsym $mod+Ctrl+t      split toggle
+bindsym $mod+Ctrl+r      layout stacking
+bindsym $mod+Ctrl+v      layout splitv
+bindsym $mod+Ctrl+b      layout splith
+bindsym $mod+Shift+space floating toggle
+
+
+# ===== OKNO – OSTATNÍ =====
+bindsym $mod+q           kill
+bindsym $mod+Return      fullscreen toggle
+bindsym $mod+Shift+Return move position center
+bindsym $mod+Tab         workspace back_and_forth
+
+# ===== SCRATCHPADY – PRAVIDLA OKEN =====
+
+# Kalkulačka
+for_window [class="Galculator"]         move scratchpad
+
+# Hudba (ncmpcpp)
+for_window [instance="ncmpcpp-scratch"] floating enable, resize set 1200 700, move scratchpad
+
+# Komunikace (Ferdium)
+for_window [class="ferdium"]            floating enable, resize set 75 ppt 75 ppt, move position center, move scratchpad
+
+# ===== SCRATCHPADY – KLÁVESOVÉ ZKRATKY =====
+
+# Kalkulačka (Mod+v)
+bindsym $mod+v exec --no-startup-id "pgrep -x galculator || galculator", \
+               [class="Galculator"] scratchpad show
+
+# Hudba – ncmpcpp (Mod+s / Mod+Shift+s)
+bindsym $mod+s        [instance="ncmpcpp-scratch"] scratchpad show
+bindsym $mod+Shift+s  exec /usr/local/bin/restart-ncmpcpp.sh
+
+# Komunikace – Ferdium (Mod+t)
+bindsym $mod+t [class="ferdium"] scratchpad show, resize set 60 ppt 70 ppt, move position center
+
+# pomodoro
+#bindsym $mod+g       exec --no-startup-id ~/.local/bin/pomodoro.py toggle
+#bindsym $mod+Shift+g exec --no-startup-id ~/.local/bin/pomodoro.py skip
+#bindsym $mod+Ctrl+g  exec --no-startup-id ~/.local/bin/pomodoro.py reset
+
+# ===== WORKSPACES – PŘEPÍNÁNÍ =====
+bindsym $mod+Left  workspace prev
+bindsym $mod+Right workspace next
+
+bindsym $mod+1 workspace $ws1
+bindsym $mod+2 workspace $ws2
+bindsym $mod+3 workspace $ws3
+bindsym $mod+4 workspace $ws4
+bindsym $mod+5 workspace $ws5
+bindsym $mod+6 workspace $ws6
+bindsym $mod+7 workspace $ws7
+bindsym $mod+8 workspace $ws8
+bindsym $mod+9 workspace $ws9
+
+
+# ===== WORKSPACES – PŘESUN OKNA (bez přepnutí) =====
+bindsym $mod+Ctrl+1 move container to workspace $ws1
+bindsym $mod+Ctrl+2 move container to workspace $ws2
+bindsym $mod+Ctrl+3 move container to workspace $ws3
+bindsym $mod+Ctrl+4 move container to workspace $ws4
+bindsym $mod+Ctrl+5 move container to workspace $ws5
+bindsym $mod+Ctrl+6 move container to workspace $ws6
+bindsym $mod+Ctrl+7 move container to workspace $ws7
+bindsym $mod+Ctrl+8 move container to workspace $ws8
+bindsym $mod+Ctrl+9 move container to workspace $ws9
+
+
+# ===== WORKSPACES – PŘESUN OKNA + PŘEPNUTÍ =====
+bindsym $mod+Shift+1 move container to workspace $ws1; workspace $ws1
+bindsym $mod+Shift+2 move container to workspace $ws2; workspace $ws2
+bindsym $mod+Shift+3 move container to workspace $ws3; workspace $ws3
+bindsym $mod+Shift+4 move container to workspace $ws4; workspace $ws4
+bindsym $mod+Shift+5 move container to workspace $ws5; workspace $ws5
+bindsym $mod+Shift+6 move container to workspace $ws6; workspace $ws6
+bindsym $mod+Shift+7 move container to workspace $ws7; workspace $ws7
+bindsym $mod+Shift+8 move container to workspace $ws8; workspace $ws8
+bindsym $mod+Shift+9 move container to workspace $ws9; workspace $ws9
+
+
+# ===== MONITORY – FOKUS & PŘESUN =====
+bindsym $mod+i        focus output right
+bindsym $mod+u        focus output left
+bindsym $mod+Shift+i  move container to output right
+bindsym $mod+Shift+u  move container to output left
+
+# Toggle fokus mezi eDP-1 (vestavěný) a DP-2 (externí)
+bindsym $mod+b   exec --no-startup-id /usr/local/bin/focus-toggle-output.sh
+
+# ===== RESIZE MODE =====
+# Vstup: Super+.  |  Výstup: Escape nebo Super+.
+set $mode_resize RESIZE: h ←  l →  j ↓  k ↑  | Enter/Esc ukončí
+
+mode "resize" {
+    bindsym h resize shrink width  20 px or 5 ppt
+    bindsym j resize grow   height 20 px or 5 ppt
+    bindsym k resize shrink height 20 px or 5 ppt
+    bindsym l resize grow   width  20 px or 5 ppt
+
+    bindsym Return      mode "default"
+    bindsym Escape      mode "default"
+    bindsym $mod+period mode "default"
+}
+
+bindsym $mod+period mode "resize"
+
+
+# ===== POWER MODE =====
+set $mode_power Power: (l)ogout, (r)eboot, (s)hutdown
+
+mode "$mode_power" {
+    bindsym l exit, mode "default"
+    bindsym r exec systemctl reboot,   mode "default"
+    bindsym s exec systemctl poweroff, mode "default"
+
+    bindsym Return    mode "default"
+    bindsym Escape    mode "default"
+}
+
+bindsym $mod+BackSpace mode "$mode_power"
+
+
+# ===== i3 – RESTART / EXIT =====
+bindsym $mod+Shift+c exec --no-startup-id next-empty-workspace.sh move
+bindsym $mod+Shift+r restart
+bindsym $mod+Ctrl+q  exit

@@ -1,0 +1,9 @@
+[Unit]
+Description=Týdenní úplný test všech produktů
+
+[Timer]
+OnCalendar=Sat *-*-* 07:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

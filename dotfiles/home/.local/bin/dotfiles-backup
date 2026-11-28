@@ -1,0 +1,32 @@
+#!/bin/bash
+DEST=${DEST:-$HOME/.local/backups/dotfiles}
+KEEP=${KEEP:-10}
+EXCLUDE="$HOME/.config/dotfiles-backup.exclude"
+
+mkdir -p "$DEST" && chmod 700 "$DEST"
+cd "$HOME" || exit 1
+
+files=()
+for f in .zshrc .bashrc .vimrc .config; do
+    [ -e "$f" ] && files+=("$f")
+done
+
+opts=(--exclude-caches-all
+      --exclude='*/Cache' --exclude='*/Code Cache'
+      --exclude='*/GPUCache' --exclude='*/CacheStorage')
+[ -f "$EXCLUDE" ] && opts+=(--exclude-from="$EXCLUDE")
+
+out="$DEST/dotfiles-$(date +%F_%H-%M-%S).tar.gz"
+tar czf "$out" "${opts[@]}" "${files[@]}"
+rc=$?
+
+# rc 1 = soubor se během čtení změnil, archiv je použitelný
+if [ $rc -gt 1 ]; then
+    echo "Záloha dotfiles selhala (rc=$rc)"
+    rm -f "$out"
+    exit 1
+fi
+
+chmod 600 "$out"
+ls -1t "$DEST"/dotfiles-*.tar.gz | tail -n +$((KEEP+1)) | xargs -r rm --
+echo "Záloha dotfiles: $out ($(du -h "$out" | cut -f1))"

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BAT="${BAT_DEV:-BAT0}"
+BASE_DIR="/sys/class/power_supply/${BAT}"
+END_FILE="${BASE_DIR}/charge_control_end_threshold"
+START_FILE="${BASE_DIR}/charge_control_start_threshold"
+
+usage() {
+  cat <<'USAGE'
+Použití:
+  bat-limit status      # zobrazí stav baterie a prahy nabíjení
+  bat-limit <0-100>     # nastaví charge_control_end_threshold (např. 80 nebo 100)
+USAGE
+  exit 1
+}
+
+if [[ $# -lt 1 ]]; then
+  usage
+fi
+
+if [[ ! -d "$BASE_DIR" ]]; then
+  echo "Chyba: Zařízení $BASE_DIR neexistuje." >&2
+  exit 1
+fi
+
+if [[ "$1" == "status" ]]; then
+  echo "Baterie: $BAT"
+  [[ -r "${BASE_DIR}/capacity" ]] && echo "Aktuální nabití: $(cat "${BASE_DIR}/capacity") %"
+  [[ -r "${BASE_DIR}/status" ]] && echo "Stav: $(cat "${BASE_DIR}/status")"
+  [[ -r "$START_FILE" ]] && echo "Start threshold: $(cat "$START_FILE") %"
+  [[ -r "$END_FILE" ]] && echo "End threshold:   $(cat "$END_FILE") %"
+  exit 0
+fi
+
+VAL="$1"
+if ! [[ "$VAL" =~ ^[0-9]+$ ]] || (( VAL < 0 || VAL > 100 )); then
+  echo "Chyba: Hodnota musí být celé číslo 0–100." >&2
+  exit 1
+fi
+
+if [[ ! -w "$END_FILE" ]]; then
+  echo "Chyba: Nelze zapsat do $END_FILE (spusť přes sudo nebo ověř oprávnění)." >&2
+  exit 1
+fi
+
+printf '%s\n' "$VAL" > "$END_FILE"
+echo "Nastaveno ${BAT}: charge_control_end_threshold = ${VAL} %"

@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Vynuluje cyklus pracovního časovače i3 Dynamic Island.
+
+Použití:  i3-island-reset [1|2|all]
+  1 = Projekt, 2 = Poradenská práce, all (výchozí) = oba.
+Cyklus se vrátí na Práce 1/3 (50:00) a zůstane pozastavený; denní a celkové
+součty zůstávají. Pokračuje se v Islandu tlačítkem Pokračovat.
+"""
+import os
+import socket
+import sys
+
+
+def path():
+    custom = os.environ.get('I3_ISLAND_CTL_SOCKET')
+    if custom:
+        return custom
+    xdg = os.environ.get('XDG_RUNTIME_DIR')
+    if xdg:
+        return os.path.join(xdg, 'i3-island-ctl.sock')
+    return '/tmp/i3-island-ctl-%d.sock' % os.getuid()
+
+
+def main(argv):
+    what = (argv[1] if len(argv) > 1 else 'all').upper()
+    if what not in ('1', '2', 'ALL') or len(argv) > 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(3)
+    try:
+        s.connect(path())
+        s.sendall(('RESET|%s\n' % what).encode())
+        reply = s.recv(64).decode().strip()
+    except (OSError, socket.timeout) as exc:
+        print('i3-island-reset: pomocná služba i3-helper neodpovídá (%s).\n'
+              'Je nainstalovaná verze 1.0.20 nebo novější a běží Island?' % exc,
+              file=sys.stderr)
+        return 1
+    finally:
+        s.close()
+    if reply != 'OK':
+        print('i3-island-reset: helper příkaz odmítl.', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

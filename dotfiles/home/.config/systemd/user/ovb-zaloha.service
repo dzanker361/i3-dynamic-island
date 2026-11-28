@@ -1,0 +1,6 @@
+[Unit]
+Description=Tichá záloha OVB dat na Google Drive
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ovb_zaloha_gdrive.sh

@@ -1,0 +1,120 @@
+/* super-menu.rasi – gruvbox dark theme */
+
+* {
+    bg:         #1c1b19;
+    bg-alt:     #242322;
+    bg-sel:     #3c2a1a;
+    accent:     #fe8019;
+    accent-dim: #d65d0e;
+    fg:         #cdccca;
+    fg-muted:   #797876;
+    border-col: #b16286;
+
+    background-color: transparent;
+    text-color:       @fg;
+    font:             "MesloLGM Nerd Font 16";
+}
+
+inputbar {
+    enabled: false;
+}
+
+window {
+    background-color: @bg;
+    border:           2px;
+    border-color:     @border-col;
+    border-radius:    15px;
+    width:            450px;
+    padding:          5px;
+    location:         center;
+    anchor:           center;
+    x-offset:         0px;
+    y-offset:         0px;
+}
+
+mainbox {
+    children:         [ listview ];
+}
+
+listview {
+    background-color: transparent;
+    lines:            15;
+    columns:          1;
+    spacing:          0px;
+    scrollbar:        false;
+    fixed-height:     false;
+}
+
+element {
+    background-color: transparent;
+    border-radius:    6px;
+    padding:          5px 8px;
+    spacing:          5px;
+    orientation:      horizontal;
+}
+
+element normal.normal {
+    background-color: transparent;
+    text-color:       @fg;
+}
+
+element selected.normal {
+    background-color: @bg-sel;
+    text-color:       @accent;
+    border:           0px 0px 0px 3px;
+    border-color:     @accent;
+    border-radius:    6px;
+}
+
+element alternate.normal {
+    background-color: transparent;
+    text-color:       @fg;
+}
+
+element-icon {
+    size:           13px;
+    vertical-align: 0.5;
+}
+
+element-text {
+    vertical-align: 0.5;
+    highlight:      bold;
+}
+
+scrollbar {
+    background-color: @bg-alt;
+    handle-color:     @accent-dim;
+    handle-width:     3px;
+    border-radius:    2px;
+}
+
+element-icon {
+    size: 24px;
+    background-color: transparent;
+}
+
+* {
+    power-grid: true;
+}
+
+listview power-grid {
+    columns: 4;
+    lines: 1;
+    spacing: 8px;
+    fixed-height: true;
+}
+
+element power-grid {
+    padding: 14px 8px;
+    border-radius: 10px;
+}
+
+element-text power-grid {
+    font: "MesloLGM Nerd Font 24";
+    horizontal-align: 0.5;
+    vertical-align: 0.5;
+}
+
+element-icon power-grid {
+    size: 28px;
+}

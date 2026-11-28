@@ -1,0 +1,109 @@
+[global]
+    ### Display ###
+    monitor = 0
+    follow = mouse
+    width = (0, 500)
+    height = (0, 300)
+    origin = top-center
+    offset = (0, 50)
+    scale = 0
+    notification_limit = 0
+
+    ### Progress bar ###
+    progress_bar = true
+    progress_bar_height = 10
+    progress_bar_frame_width = 1
+    progress_bar_min_width = 150
+    progress_bar_max_width = 300
+
+    ### Appearance ###
+    indicate_hidden = yes
+    transparency = 0
+    separator_height = 2
+    padding = 8
+    horizontal_padding = 8
+    text_icon_padding = 0
+    frame_width = 2
+    frame_color = "#a89984"
+    gap_size = 4
+    separator_color = frame
+    sort = yes
+
+    ### Text ###
+    font = MesloLGM Nerd Font 16
+    line_height = 0
+    markup = full
+    format = "%s\n%b"
+    alignment = left
+    vertical_alignment = center
+    show_age_threshold = 60
+    ellipsize = middle
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = false
+    show_indicators = yes
+
+    ### Icons ###
+    enable_recursive_icon_lookup = true
+    icon_position = left
+    min_icon_size = 32
+    max_icon_size = 32
+
+    ### History ###
+    sticky_history = yes
+    history_length = 20
+
+    ### Misc/Advanced ###
+    dmenu = /usr/bin/dmenu -p dunst:
+    browser = /usr/bin/xdg-open
+    always_run_script = true
+    title = Dunst
+    class = Dunst
+    corner_radius = 6
+    ignore_dbusclose = false
+    force_xwayland = false
+    force_xinerama = false
+
+    ### Mouse ###
+    mouse_left_click = close_current
+    mouse_middle_click = do_action, close_current
+    mouse_right_click = close_all
+
+[experimental]
+    per_monitor_dpi = false
+
+[urgency_low]
+    # Gruvbox Dark - subtle / dimmed
+    background = "#282828"
+    foreground = "#a89984"
+    frame_color = "#504945"
+    highlight = "#d79921"
+    timeout = 5
+    # icon = /path/to/icon
+
+[urgency_normal]
+    # Gruvbox Dark - orange accent, lighter background
+    background = "#3c383699"
+    foreground = "#ebdbb2"
+    frame_color = "#d65d0e"
+    highlight = "#fe8019"
+    timeout = 10
+    # icon = /path/to/icon
+
+[urgency_critical]
+    # Gruvbox Dark - critical / urgent (red accent)
+    background = "#282828"
+    foreground = "#ebdbb2"
+    frame_color = "#cc241d"
+    highlight = "#fb4934"
+    timeout = 0
+    # icon = /path/to/icon
+
+# ── Optional per-app rules ──────────────────────────────────────────────────
+
+# [spotify]
+#     appname = Spotify
+#     background = "#282828"
+#     foreground = "#b8bb26"
+#     frame_color = "#b8bb26"
+#     timeout = 5

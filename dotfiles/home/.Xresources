@@ -1,0 +1,7 @@
+XTerm*faceSize: 18
+XTerm*faceName: fixed
+
+
+Xcursor.theme: catppuccin-mocha-mauve-cursors
+Xcursor.size: 48
+Xcursor.theme_core: true

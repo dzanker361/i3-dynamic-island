@@ -1,0 +1,9 @@
+[Unit]
+Description=Týdenní souhrn měření e-mailem
+
+[Timer]
+OnCalendar=Sun *-*-* 18:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

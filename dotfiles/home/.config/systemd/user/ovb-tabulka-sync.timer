@@ -1,0 +1,10 @@
+[Unit]
+Description=Spouští ovb-tabulka-sync.service každé 2 minuty
+
+[Timer]
+OnBootSec=45s
+OnCalendar=*:0/2
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

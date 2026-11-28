@@ -1,0 +1,10 @@
+[Unit]
+Description=Test dostupnosti e-shopu (všechny produkty)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/dl/tobex-monitor/tobex_monitor.sh full
+Nice=10
+TimeoutStartSec=6h

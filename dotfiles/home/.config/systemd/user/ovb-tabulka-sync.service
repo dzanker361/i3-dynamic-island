@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchronizace Prioritizace_ukolu.xlsx s Google Diskem (pull + push, s kontrolou konfliktů)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ovb-tabulka-sync.sh
+TimeoutStartSec=10min
+Nice=10

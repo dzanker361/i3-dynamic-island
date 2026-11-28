@@ -1,0 +1,21 @@
+configuration {
+    modi: "drun,run,filebrowser";
+    combi-modi: "drun,run";
+    show-icons: true;
+    font: "Commit Mono 16";
+    icon-theme: "Papirus-Dark";
+
+    kb-mode-next:     "Shift+Right";
+    kb-mode-previous: "Shift+Left";
+
+    display-ssh:          "󰣀 ssh:";
+    display-run:          "󱓞 run:";
+    display-drun:         "󰣖 drun:";
+    display-window:       "󱂬 window:";
+    display-combi:        "󰕘 combi:";
+    display-filebrowser:  "󰉋 files:";
+
+    dpi: 120;
+}
+
+@theme "/home/dl/.config/rofi/themes/material.rasi"

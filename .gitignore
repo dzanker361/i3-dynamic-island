@@ -13,3 +13,4 @@ google-token.json
 rclone.conf
 # výstup zabal-dotfiles.sh, který může obsahovat hesla
 /dotfiles-podezrele/
+dotfiles-podezrele/

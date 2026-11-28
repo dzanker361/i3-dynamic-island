@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<title>i3 + sxhkd Cheat Sheet</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+  :root {
+    --bg:      #1d2021;
+    --bg1:     #282828;
+    --bg2:     #32302f;
+    --bg3:     #3c3836;
+    --fg:      #ebdbb2;
+    --fg2:     #d5c4a1;
+    --fg3:     #bdae93;
+    --yellow2: #fabd2f;
+    --orange2: #fe8019;
+    --green2:  #b8bb26;
+    --aqua2:   #8ec07c;
+    --blue:    #458588;
+    --blue2:   #83a598;
+    --purple:  #b16286;
+    --purple2: #d3869b;
+    --gray:    #928374;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+    padding: 5px 7px;
+    gap: 4px;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--yellow2);
+    padding-bottom: 3px;
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--yellow2);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .hlegend {
+    display: flex;
+    gap: 10px;
+    font-size: 9.5px;
+    color: var(--fg3);
+    align-items: center;
+  }
+
+  .hlegend span { display: flex; align-items: center; gap: 3px; }
+
+  .badge {
+    display: inline-block;
+    padding: 0px 3px;
+    border-radius: 2px;
+    font-size: 8.5px;
+    font-weight: 700;
+  }
+  .badge-i3    { background: var(--blue);   color: #fff; }
+  .badge-sxhkd { background: var(--purple); color: #fff; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .section {
+    background: var(--bg1);
+    border-radius: 3px;
+    border: 1px solid var(--bg3);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .section.span2 { grid-column: span 2; }
+  .section.span4 { grid-column: span 4; }
+
+  .stitle {
+    background: var(--bg3);
+    padding: 2px 5px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .stitle.yellow { border-left: 2px solid var(--yellow2); color: var(--yellow2); }
+  .stitle.orange { border-left: 2px solid var(--orange2); color: var(--orange2); }
+  .stitle.green  { border-left: 2px solid var(--green2);  color: var(--green2); }
+  .stitle.aqua   { border-left: 2px solid var(--aqua2);   color: var(--aqua2); }
+  .stitle.blue   { border-left: 2px solid var(--blue2);   color: var(--blue2); }
+  .stitle.purple { border-left: 2px solid var(--purple2); color: var(--purple2); }
+  .stitle.gray   { border-left: 2px solid var(--gray);    color: var(--fg2); }
+
+  table { width: 100%; border-collapse: collapse; }
+  tr:nth-child(even) td { background: var(--bg2); }
+
+  td { padding: 1.5px 5px; vertical-align: middle; }
+  td.key { white-space: nowrap; width: 1%; }
+  td.desc { color: var(--fg2); }
+
+  .k {
+    display: inline-block;
+    background: var(--bg3);
+    border: 1px solid #504945;
+    border-radius: 2px;
+    padding: 0px 3px;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--yellow2);
+    white-space: nowrap;
+  }
+
+  .k.i3  { color: var(--blue2); }
+  .k.sx  { color: var(--purple2); }
+  .k.win { color: var(--orange2); }
+
+  .sep { color: var(--gray); font-size: 6px; margin: 0 1px; }
+
+  .note {
+    font-size: 8.5px;
+    color: var(--gray);
+    padding: 2px 5px;
+    border-top: 1px solid var(--bg3);
+    font-style: italic;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>i3 + sxhkd &mdash; Cheat Sheet</h1>
+  <div class="hlegend">
+    <span><span class="k i3">Super</span> = i3 mod (fyz. Win klávesa)</span>
+    <span><span class="k win">Super</span> = sxhkd "alt" (fyz. Win klávesa)</span>
+    <span><span class="k sx">Alt</span> = sxhkd "super" (fyz. Alt klávesa)</span>
+    <span><span class="badge badge-i3">i3</span> i3 config</span>
+    <span><span class="badge badge-sxhkd">sx</span> sxhkd</span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- FOKUS & PŘESUN -->
+  <div class="section">
+    <div class="stitle yellow">Fokus & přesun <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">h/j/k/l</span></td><td class="desc">Fokus ← ↓ ↑ →</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">h/j/k/l</span></td><td class="desc">Přesun okna ← ↓ ↑ →</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">Return</span></td><td class="desc">Okno na střed</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Return</span></td><td class="desc">Fullscreen toggle</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">q</span></td><td class="desc">Zavřít okno</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Tab</span></td><td class="desc">Předchozí workspace</td></tr>
+    </table>
+  </div>
+
+  <!-- LAYOUT -->
+  <div class="section">
+    <div class="stitle orange">Layout <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">t</span></td><td class="desc">Split toggle</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">t</span></td><td class="desc">Layout tabbed</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">s</span></td><td class="desc">Layout stacking</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">g</span></td><td class="desc">Toggle all layouts</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">Space</span></td><td class="desc">Floating toggle</td></tr>
+      <tr><td class="key"><span class="k">Ctrl</span><span class="sep">+</span><span class="k">Space</span></td><td class="desc">Startup layout</td></tr>
+    </table>
+  </div>
+
+  <!-- SCRATCHPADY -->
+  <div class="section span2">
+    <div class="stitle blue">Scratchpady <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">v</span></td><td class="desc">Kalkulačka</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">t</span></td><td class="desc">Ferdium</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">g</span></td><td class="desc">Pomodoro (Solanum)</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">f</span></td><td class="desc">Restart Ferdium</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">s</span></td><td class="desc">Hudba (ncmpcpp)</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">s</span></td><td class="desc">Restart ncmpcpp</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">a</span></td><td class="desc">Anime (ani-cli)</td>
+        <td></td><td></td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- WORKSPACES -->
+  <div class="section span2">
+    <div class="stitle green">Workspaces <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">1–9</span></td><td class="desc">Přepnout na ws</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">←/→</span></td><td class="desc">Předchozí / další ws</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">1–9</span></td><td class="desc">Přesunout okno na ws</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">c</span></td><td class="desc">Prázdný ws</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">1–9</span></td><td class="desc">Přesunout + přepnout</td>
+        <td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">c</span></td><td class="desc">Okno na prázdný ws</td>
+      </tr>
+    </table>
+    <div class="note">ws 1–5 → DVI-I-0 (levý) &nbsp;|&nbsp; ws 6–9 → HDMI-0 (pravý)</div>
+  </div>
+
+  <!-- MONITORY -->
+  <div class="section">
+    <div class="stitle aqua">Monitory <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">u</span> / <span class="k">i</span></td><td class="desc">Fokus L / P monitor</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">u</span> / <span class="k">i</span></td><td class="desc">Přesun okna na monitor</td></tr>
+    </table>
+  </div>
+
+  <!-- MÓDY + SYSTÉM i3 -->
+  <div class="section">
+    <div class="stitle purple">Módy & systém <span class="badge badge-i3">i3</span></div>
+    <table>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">.</span></td><td class="desc">Resize (hjkl)</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Delete</span></td><td class="desc">Power (l/r/s)</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Shift</span><span class="sep">+</span><span class="k">r</span></td><td class="desc">Restart i3</td></tr>
+      <tr><td class="key"><span class="k i3">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">q</span></td><td class="desc">Ukončit i3</td></tr>
+    </table>
+  </div>
+
+  <!-- APLIKACE sxhkd -->
+  <div class="section span2">
+    <div class="stitle yellow">Aplikace <span class="badge badge-sxhkd">sx</span></div>
+    <table>
+      <tr>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">x</span></td><td class="desc">Terminál (Ghostty)</td>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">w</span></td><td class="desc">Qutebrowser</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">d</span></td><td class="desc">Rofi launcher</td>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">r</span></td><td class="desc">Qutebrowser rofi search</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">e</span></td><td class="desc">Ranger (_OVB)</td>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">e</span></td><td class="desc">Thunar</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">n</span></td><td class="desc">Neovim</td>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">f</span></td><td class="desc">Google Keep</td>
+      </tr>
+      <tr>
+        <td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">slash</span></td><td class="desc">Cheat sheet</td>
+        <td class="key"><span class="k sx">Alt</span><span class="sep">+</span><span class="k">f</span></td><td class="desc">Rofi filebrowser</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- SYSTÉM sxhkd -->
+  <div class="section">
+    <div class="stitle orange">Systém <span class="badge badge-sxhkd">sx</span></div>
+    <table>
+      <tr><td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">Delete</span></td><td class="desc">Restart systému</td></tr>
+      <tr><td class="key"><span class="k win">Super</span><span class="sep">+</span><span class="k">Ctrl</span><span class="sep">+</span><span class="k">Esc</span></td><td class="desc">Vypnutí systému</td></tr>
+      <tr><td class="key"><span class="k sx">Alt</span><span class="sep">+</span><span class="k win">Super</span><span class="sep">+</span><span class="k">t</span></td><td class="desc">Theme picker</td></tr>
+    </table>
+  </div>
+
+  <!-- MÉDIA -->
+  <div class="section">
+    <div class="stitle green">Média <span class="badge badge-sxhkd">sx</span></div>
+    <table>
+      <tr><td class="key"><span class="k">⏯</span> <span class="k">⏹</span> <span class="k">⏮</span> <span class="k">⏭</span></td><td class="desc">Play/Stop/Prev/Next</td></tr>
+      <tr><td class="key"><span class="k">🔊+</span> / <span class="k">🔊−</span></td><td class="desc">Hlasitost +3% / −3%</td></tr>
+      <tr><td class="key"><span class="k">🔇</span></td><td class="desc">Mute toggle</td></tr>
+    </table>
+  </div>
+
+  <!-- LEGENDA -->
+  <div class="section span4">
+    <div class="stitle gray">Legenda kláves</div>
+    <table>
+      <tr>
+        <td style="padding:2px 5px; color:var(--blue2)"><span class="k i3">Super</span> v i3 = fyzická Win/Super klávesa (přemapováno na Mod1)</td>
+        <td style="padding:2px 5px; color:var(--orange2)"><span class="k win">Super</span> v sxhkd = fyzická Win/Super klávesa (v configu jako <code style="color:var(--yellow2)">alt</code>)</td>
+        <td style="padding:2px 5px; color:var(--purple2)"><span class="k sx">Alt</span> v sxhkd = fyzická Alt klávesa (v configu jako <code style="color:var(--yellow2)">super</code>)</td>
+      </tr>
+    </table>
+  </div>
+
+</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -u
+
+# Remote se na každém stroji jmenuje jinak - použije se první, který existuje.
+REMOTE_CANDIDATES=("OVB Aktualne backup" "ovb_gdrive")
+REMOTE_SUBPATH="_OVB/__Aktuálně/_Potenciál/Prioritizace_ukolu.xlsx"
+LOCAL_FILE="/home/dl/Dokumenty/_OVB/__Aktuálně/_Potenciál/Prioritizace_ukolu.xlsx"
+LOG="$HOME/.local/share/ovb_gdrive_backup.log"
+TITLE="OVB – stažení z Disku"
+
+mkdir -p "$(dirname "$LOG")" "$(dirname "$LOCAL_FILE")"
+
+notify() {
+  local urgency="${1:-normal}"
+  local summary="${2:-$TITLE}"
+  local body="${3:-}"
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -u "$urgency" "$summary" "$body"
+  fi
+}
+
+log_step() {
+  echo "[$(date '+%F %T')] $1" >>"$LOG"
+}
+
+fail() {
+  log_step "CHYBA: $1"
+  notify "critical" "$TITLE" "$1 Log: $LOG"
+  exit 1
+}
+
+log_step "ovb_pull_if_newer.sh spuštěn."
+
+REMOTE=""
+EXISTING_REMOTES="$(rclone listremotes 2>/dev/null)"
+for r in "${REMOTE_CANDIDATES[@]}"; do
+  if printf '%s\n' "$EXISTING_REMOTES" | grep -qxF "${r}:"; then
+    REMOTE="$r"
+    break
+  fi
+done
+
+[ -n "$REMOTE" ] || fail "Nenalezen žádný rclone remote (${REMOTE_CANDIDATES[*]})."
+
+REMOTE_FILE="${REMOTE}:${REMOTE_SUBPATH}"
+log_step "Používám remote: $REMOTE"
+
+# Nejdřív nanečisto - chyba (špatná cesta, síť...) se nesmí tvářit jako "nic nového"
+if ! DRY_RUN_OUTPUT="$(rclone copyto "$REMOTE_FILE" "$LOCAL_FILE" --update --dry-run --log-level INFO 2>&1)"; then
+  echo "$DRY_RUN_OUTPUT" >>"$LOG"
+  fail "Kontrola souboru na Disku selhala (špatná cesta nebo síť)."
+fi
+echo "$DRY_RUN_OUTPUT" >>"$LOG"
+
+if echo "$DRY_RUN_OUTPUT" | grep -qi "Skipped copy as --dry-run"; then
+  if ! rclone copyto "$REMOTE_FILE" "$LOCAL_FILE" --update --log-file "$LOG" --log-level INFO; then
+    fail "Stažení z Disku selhalo."
+  fi
+  log_step "Na Disku byla novější verze - lokální soubor přepsán."
+else
+  log_step "Lokální soubor je aktuální (na Disku není nic novějšího), nic se nestahovalo."
+fi

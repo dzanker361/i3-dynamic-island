@@ -1,0 +1,5 @@
+# Recolor (Ctrl+r) – Gruvbox dark
+set recolor false
+set recolor-lightcolor "#282828"
+set recolor-darkcolor "#ebdbb2"
+set recolor-keephue false

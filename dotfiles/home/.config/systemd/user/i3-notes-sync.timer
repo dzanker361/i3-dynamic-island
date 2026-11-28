@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchronizace zápisníku i3 Island každé 2 minuty
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

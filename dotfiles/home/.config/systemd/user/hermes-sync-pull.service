@@ -1,0 +1,10 @@
+[Unit]
+Description=Automatický pull stavu Hermes Agenta při přihlášení
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+ExecStart=/usr/local/bin/hermes_sync_pull.sh
+
+[Install]
+WantedBy=default.target

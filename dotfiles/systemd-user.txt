@@ -1,0 +1,17 @@
+diktuj-receiver.service
+hermes-gateway.service
+hermes-sync-pull.service
+invest-servis.service
+mpd.service
+redshift.service
+wireplumber.service
+p11-kit-server.socket
+pipewire-pulse.socket
+pipewire.socket
+i3-notes-sync.timer
+ovb-slozka-pull.timer
+ovb-tabulka-sync.timer
+ovb-zaloha.timer
+tobex-monitor-digest.timer
+tobex-monitor.timer
+update-check.timer

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Session process owns helper lifetime, never modifies i3 configuration.
+set -euo pipefail
+BIN="$HOME/.local/bin/i3-island"
+HELP="$HOME/.local/libexec/i3-island/i3-helper"
+[[ -x "$BIN" && -x "$HELP" ]] || { echo 'Nejdřív spusť install-local.sh' >&2; exit 1; }
+RUNDIR="${XDG_RUNTIME_DIR:-/tmp}"
+exec 9>"$RUNDIR/i3-island-${UID}.lock"
+flock -n 9 || { echo 'i3-island už běží'; exit 0; }
+"$HELP" & helper_pid=$!
+cleanup(){ kill "$helper_pid" 2>/dev/null || true; wait "$helper_pid" 2>/dev/null || true; }
+trap cleanup EXIT
+"$BIN"

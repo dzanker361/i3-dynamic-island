@@ -1,0 +1,8 @@
+[Unit]
+Description=Stažení novějších souborů z Google Disku do _OVB/__Aktuálně
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ovb-slozka-pull.sh
+TimeoutStartSec=30min
+Nice=10

@@ -1,0 +1,2 @@
+#!/bin/sh
+rofi -dmenu -password -p "sudo" -l 0 -theme-str 'window {width: 25%;}'

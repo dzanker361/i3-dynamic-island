@@ -1,0 +1,14 @@
+#!/bin/bash
+THRESHOLD=${THRESHOLD:-100}
+TERM_CMD=${TERM_CMD:-/usr/local/bin/st}
+
+# zabrání otevření více oken najednou
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/update-check.lock"
+flock -n 9 || exit 0
+
+count=$(checkupdates 2>/dev/null | grep -vc '\[ignored\]')
+
+if [ "$count" -ge "$THRESHOLD" ]; then
+    notify-send -u critical "Arch (notebook)" "Čeká $count aktualizací"
+    "$TERM_CMD" -e "$HOME/.local/bin/update-run"
+fi

@@ -1,0 +1,73 @@
+/* power.rasi – rofi power menu, gruvbox dark, každé tlačítko vlastní barvou */
+* {
+    bg:      #282828;
+    bg1:     #32302f;
+    bg2:     #504945;
+    fg:      #ebdbb2;
+    red:     #fb4934;
+    yellow:  #fabd2f;
+    blue:    #83a598;
+    green:   #b8bb26;
+
+    background-color: transparent;
+    text-color:       @fg;
+    font:             "MesloLGM Nerd Font 12";
+}
+
+window {
+    location:         center;
+    anchor:           center;
+    width:            800px;
+    padding:          28px;
+    border:           2px solid;
+    border-color:     @bg2;
+    border-radius:    16px;
+    background-color: @bg;
+}
+
+mainbox {
+    children: [ listview ];
+}
+
+listview {
+    columns:       4;
+    lines:         1;
+    fixed-columns: true;
+    fixed-height:  false;   /* výška podle obsahu – ikona se neořízne */
+    spacing:       18px;
+    cycle:         true;
+    scrollbar:     false;
+    dynamic:       false;
+}
+
+/* tlačítko: obsah přesně uprostřed */
+element {
+    children:         [ element-text ];
+    padding:          32px 8px 14px 8px;
+    border:           3px solid;
+    border-radius:    14px;
+    background-color: @bg1;
+    cursor:           pointer;
+}
+
+element-text {
+    expand:           true;
+    horizontal-align: 0.5;
+    vertical-align:   0.5;
+    background-color: transparent;
+    cursor:           inherit;
+}
+
+/* barevný rámeček každého tlačítka (pořadí: Vypnout, Restart, Uspat, Odhlásit) */
+element normal.urgent    { border-color: @red;    }
+element alternate.urgent { border-color: @yellow; }
+element normal.active    { border-color: @blue;   }
+element alternate.active { border-color: @green;  }
+
+/* vybrané tlačítko: světlejší výplň a krémový rámeček */
+element selected.urgent,
+element selected.active,
+element selected.normal {
+    background-color: @bg2;
+    border-color:     @fg;
+}

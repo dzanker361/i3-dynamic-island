@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Safe file-level notebook sync for the existing i3 Quick Notes JSON via rclone.
+
+- Doesn't modify i3 nor rclone config.
+- Existing X11 editor's flock blocks all sync while open.
+- Never resolves divergent changes by overwriting either side.
+- Verifies a remote immutable history copy before modifying the canonical file.
+- A normal --init never overwrites an existing remote file; --promote-local explicitly archives and replaces it.
+"""
+import argparse
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DEFAULT_REMOTE = 'ovb_gdrive:_Arch/DynamicIsland/quick-notes/notes.json'
+MAX_BYTES = 2_000_000
+
+
+def digest(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+
+def validate(payload, where):
+    if not payload or len(payload) > MAX_BYTES:
+        raise ValueError(f'{where}: soubor je prázdný nebo příliš velký')
+    try:
+        obj = json.loads(payload.decode('utf-8'))
+    except (ValueError, UnicodeError) as err:
+        raise ValueError(f'{where}: není platný UTF-8 JSON: {err}') from err
+    if not isinstance(obj, dict) or obj.get('version') != 1 or not isinstance(obj.get('items'), list):
+        raise ValueError(f'{where}: nekompatibilní formát zápisníku')
+    if len(obj['items']) > 100:
+        raise ValueError(f'{where}: příliš mnoho postupů')
+    ids = set()
+    for item in obj['items']:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ('id', 'title', 'text')):
+            raise ValueError(f'{where}: neplatná položka')
+        if not item['id'] or not item['title'] or item['id'] in ids:
+            raise ValueError(f'{where}: prázdné/duplicitní ID nebo název')
+        ids.add(item['id'])
+    return obj
+
+
+def atomic_write(path: Path, data: bytes):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.write-', dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def rclone(*args, timeout=90):
+    try:
+        cp = subprocess.run(['rclone', *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    except subprocess.TimeoutExpired as err:
+        raise RuntimeError('rclone překročil časový limit; nic dál nepřepisuji') from err
+    except FileNotFoundError as err:
+        raise RuntimeError('Příkaz rclone není nainstalovaný') from err
+    if cp.returncode:
+        msg = cp.stderr.decode('utf-8', errors='replace')
+        # Avoid leaking remote diagnostics or file contents to notifications.
+        raise RuntimeError(f'rclone selhal (exit {cp.returncode}): {msg.strip()[-450:]}')
+    return cp.stdout
+
+
+def remote_get(remote):
+    return rclone('cat', remote)
+
+
+def remote_copy(src, dst, immutable=False):
+    opts = ['copyto', str(src), str(dst)]
+    if immutable:
+        opts.append('--immutable')
+    else:
+        opts.append('--ignore-times')
+    rclone(*opts)
+
+
+def notify(message):
+    if shutil.which('notify-send'):
+        try:
+            subprocess.run(['notify-send', '-u', 'critical', 'Island – synchronizace zápisníku', message],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+def log(logfile: Path, message):
+    t = dt.datetime.now().astimezone().isoformat(timespec='seconds')
+    line = f'[{t}] {message}'
+    print(line, flush=True)
+    logfile.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with logfile.open('a', encoding='utf-8') as f:
+        f.write(line + '\n')
+
+
+def backup(backup_dir: Path, data: bytes, label: str):
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    backup_name = f'{stamp}-{label}-{digest(data)[:12]}.json'
+    atomic_write(backup_dir / backup_name, data)
+    names = sorted(backup_dir.glob('*.json'))
+    for old in names[:-60]:
+        old.unlink()
+    return backup_dir / backup_name
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Bezpečná synchronizace zápisníku i3 Island')
+    parser.add_argument('--init', action='store_true', help='První inicializace pouze pokud je cloud shodný nebo prázdný')
+    parser.add_argument('--promote-local', action='store_true', help='JEDNORÁZOVĚ: notebook je hlavní verze; zazálohuje obě strany a nahradí cloud')
+    parser.add_argument('--status', action='store_true', help='Zobrazí lokální stav (bez síťového přístupu)')
+    parser.add_argument('--remote', default=os.environ.get('I3_NOTES_REMOTE', DEFAULT_REMOTE))
+    args = parser.parse_args()
+
+    home = Path.home()
+    state_home = Path(os.environ.get('XDG_STATE_HOME', home / '.local/state'))
+    notes_dir = state_home / 'i3-island/quick-notes'
+    local = notes_dir / 'notes.json'
+    state_dir = state_home / 'i3-island/notes-sync'
+    base_file = state_dir / 'last-sha256.txt'
+    backup_dir = state_dir / 'backups'
+    log_file = state_dir / 'sync.log'
+
+    if args.status:
+        print(f'Lokální zápisník: {local} ({"existuje" if local.is_file() else "CHYBÍ"})')
+        print(f'Inicializace: {"ano" if base_file.is_file() else "ne"}')
+        print(f'Google Disk: {args.remote}')
+        print(f'Log: {log_file}')
+        return 0
+
+    if not local.is_file():
+        log(log_file, 'CHYBA: notes.json neexistuje; nevytvářím nový soubor ani nesynchronizuji.')
+        return 2
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (state_dir / 'sync.lock').open('a+b') as own_lock:
+        try:
+            fcntl.flock(own_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log(log_file, 'Jiný synchronizátor už běží; přeskakuji.')
+            return 0
+        # This is the exact lock held by the native X11 Quick Notes editor while open.
+        notes_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (notes_dir / '.native-editor.lock').open('a+b') as editor_lock:
+            try:
+                fcntl.flock(editor_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                log(log_file, 'Zápisník je otevřený; synchronizaci odkládám do jeho zavření.')
+                return 0
+            try:
+                local_data = local.read_bytes()
+                validate(local_data, 'Lokální zápisník')
+                local_sha = digest(local_data)
+                if base_file.exists() and (args.init or args.promote_local):
+                    log(log_file, 'Již inicializováno. Použij běžné spuštění bez --init a --promote-local.')
+                    return 0
+                if not base_file.exists():
+                    if not args.init and not args.promote_local:
+                        raise RuntimeError('Dosud neinicializováno. Zvol --init nebo --promote-local.')
+                    # Verify configured remote exists and is reachable before trying a safe immutable copy.
+                    remote_name = args.remote.split(':', 1)[0] + ':'
+                    remotes = rclone('listremotes').decode('utf-8', errors='replace').splitlines()
+                    if remote_name not in remotes:
+                        raise RuntimeError(f'Chybí rclone remote {remote_name!r}')
+                    rclone('lsf', remote_name, '--dirs-only', '--max-depth', '1')
+                    # The user explicitly selected the notebook copy as authoritative.
+                    # Preserve BOTH source versions before changing the canonical cloud object.
+                    backup(backup_dir, local_data, 'notebook-pred-prvnim-sync')
+                    if args.promote_local:
+                        cloud_data = remote_get(args.remote)
+                        validate(cloud_data, 'Původní Google Disk')
+                        cloud_sha = digest(cloud_data)
+                        backup(backup_dir, cloud_data, 'cloud-pred-prevzetim')
+                        stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+                        remote_dir = args.remote.rsplit('/', 1)[0]
+                        # First preserve the original cloud copy remotely and verify byte equality.
+                        old_file = backup_dir / f'{stamp}-cloud-pred-prevzetim-{cloud_sha[:12]}.json'
+                        atomic_write(old_file, cloud_data)
+                        old_archive = remote_dir + f'/history/cloud-before-i3-{stamp}-{cloud_sha[:12]}.json'
+                        remote_copy(old_file, old_archive, immutable=True)
+                        if digest(remote_get(old_archive)) != cloud_sha:
+                            raise RuntimeError('Záložní kopie původního cloudu se neshoduje; nepřepisuji.')
+                        own_archive = remote_dir + f'/history/i3-authoritative-{stamp}-{local_sha[:12]}.json'
+                        remote_copy(local, own_archive, immutable=True)
+                        if digest(remote_get(own_archive)) != local_sha:
+                            raise RuntimeError('Záloha notebooku na Disku se neshoduje; nepřepisuji.')
+                        # Stop rather than overwrite if the desktop uploaded in the meantime.
+                        if digest(remote_get(args.remote)) != cloud_sha:
+                            raise RuntimeError('Cloud se během zálohování změnil; převzetí přerušeno.')
+                        if digest(local.read_bytes()) != local_sha:
+                            raise RuntimeError('Notebookové poznámky se během zálohování změnily.')
+                        remote_copy(local, args.remote)
+                        if digest(remote_get(args.remote)) != local_sha:
+                            raise RuntimeError('Převzetí v cloudu nelze ověřit; výchozí otisk nezměněn.')
+                        atomic_write(base_file, (local_sha + '\n').encode())
+                        log(log_file, 'PŘEVZATO: notebooková verze je hlavní; původní cloud i notebook zálohovány.')
+                        return 0
+                    # Ordinary --init never overwrites an existing differing remote object.
+                    remote_copy(local, args.remote, immutable=True)
+                    remote_data = remote_get(args.remote)
+                    validate(remote_data, 'Google Disk')
+                    if digest(remote_data) != local_sha:
+                        raise RuntimeError('První nahrání není shodné; neukládám výchozí stav.')
+                    atomic_write(base_file, (local_sha + '\n').encode())
+                    log(log_file, 'PRVNÍ SYNCHRONIZACE OK: notebookový zápisník ověřený na Google Disku.')
+                    return 0
+                baseline = base_file.read_text().strip()
+                if len(baseline) != 64 or any(c not in '0123456789abcdef' for c in baseline):
+                    raise RuntimeError('Poškozený soubor výchozího kontrolního otisku; odmítám synchronizovat.')
+                remote_data = remote_get(args.remote)
+                validate(remote_data, 'Google Disk')
+                remote_sha = digest(remote_data)
+                if local_sha == remote_sha:
+                    if baseline != local_sha:
+                        atomic_write(base_file, (local_sha + '\n').encode())
+                    log(log_file, 'Beze změn: obě verze jsou totožné.')
+                    return 0
+                changed_local = local_sha != baseline
+                changed_remote = remote_sha != baseline
+                if changed_local and changed_remote:
+                    saved1 = backup(backup_dir, local_data, 'KONFLIKT-notebook')
+                    saved2 = backup(backup_dir, remote_data, 'KONFLIKT-cloud')
+                    raise RuntimeError(f'KONFLIKT: notebook i cloud byly změněny. Nic nepřepisuji. Kopie: {saved1.name}, {saved2.name}.')
+                if changed_local:
+                    backup(backup_dir, local_data, 'notebook-pred-odeslanim')
+                    # Append-only remote archive; recoverable even if a concurrent peer overwrites canonical.
+                    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+                    archive = args.remote.rsplit('/', 1)[0] + '/history/i3-' + stamp + '-' + local_sha[:12] + '.json'
+                    remote_copy(local, archive, immutable=True)
+                    if digest(remote_get(archive)) != local_sha:
+                        raise RuntimeError('Kontrolní archiv na Disku se neshoduje; změnu neodesílám.')
+                    # Check remote again immediately before overwriting canonical.
+                    if digest(remote_get(args.remote)) != baseline:
+                        raise RuntimeError('Cloud se během synchronizace změnil; odeslání přerušeno.')
+                    remote_copy(local, args.remote)
+                    if digest(remote_get(args.remote)) != local_sha:
+                        raise RuntimeError('Odeslaný soubor se neshoduje; výchozí otisk nezměněn.')
+                    atomic_write(base_file, (local_sha + '\n').encode())
+                    log(log_file, 'ODESLÁNO: nové poznámky z desktopu na Google Disk.')
+                    return 0
+                if changed_remote:
+                    backup(backup_dir, local_data, 'notebook-pred-prijetim')
+                    backup(backup_dir, remote_data, 'cloud-pred-prijetim')
+                    # Atomically replace only if current content still matches baseline.
+                    if digest(local.read_bytes()) != baseline:
+                        raise RuntimeError('Lokální soubor se během synchronizace změnil; nepřepisuji.')
+                    atomic_write(local, remote_data)
+                    atomic_write(base_file, (remote_sha + '\n').encode())
+                    log(log_file, 'PŘIJATO: změny z Google Disku do notebookového zápisníku.')
+                    return 0
+                raise RuntimeError('Nekonzistentní stav; odmítám synchronizovat.')
+            except (RuntimeError, ValueError, OSError) as err:
+                message = str(err)
+                log(log_file, f'CHYBA: {message}')
+                notify(message[:180])
+                return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

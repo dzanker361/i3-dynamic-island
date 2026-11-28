@@ -1,0 +1,21 @@
+#EXTM3U
+#EXTINF:-1,ČRo D-dur
+https://rozhlas.stream/ddur_mp3_128.mp3
+#EXTINF:-1,ČRo Vltava
+https://rozhlas.stream/vltava_mp3_128.mp3
+#EXTINF:-1,BR-Klassik
+https://dispatcher.rndfnk.com/br/brklassik/live/mp3/high
+#EXTINF:-1,Radio Swiss Classic
+https://stream.srg-ssr.ch/m/rsc_de/mp3_128
+#EXTINF:-1,NPO Radio 4
+https://icecast.omroep.nl/radio4-bb-mp3
+#EXTINF:-1,France Musique
+https://icecast.radiofrance.fr/francemusique-hifi.aac
+#EXTINF:-1,France Musique Classique Plus
+http://icecast.radiofrance.fr/francemusiqueclassiqueplus-hifi.aac
+#EXTINF:-1,France Musique Baroque
+https://icecast.radiofrance.fr/francemusiquebaroque-hifi.aac
+#EXTINF:-1,WQXR
+https://stream.wqxr.org/wqxr
+#EXTINF:-1,All Classical FM (KQAC)
+http://allclassical-ice.streamguys.com/ac96k

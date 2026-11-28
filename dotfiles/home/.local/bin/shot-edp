@@ -1,0 +1,17 @@
+#!/bin/sh
+dir=$HOME/Pictures/ScreenShots
+exec >>/tmp/shot-edp.log 2>&1; echo "--- $(date) DISPLAY=$DISPLAY PATH=$PATH"; set -x
+mkdir -p "$dir"
+
+geom=$(xrandr --query | awk '/^eDP-1 connected/ {
+  for (i = 3; i <= NF; i++)
+    if ($i ~ /^[0-9]+x[0-9]+\+[0-9]+\+[0-9]+$/) { print $i; exit }
+}')
+
+if [ -z "$geom" ]; then
+  notify-send "Screenshot" "eDP-1 nenalezen"
+  exit 1
+fi
+
+maim -g "$geom" "$dir/$(date +%Y-%m-%d_%H-%M-%S).png" \
+  && notify-send "Screenshot" "Displej MacBooku uložen"
