@@ -1,0 +1,15 @@
+# i3 Dynamic Island – co se zobrazí v kalendáři (program dne a tečky v měsíci)
+# Umístění: ~/.config/i3-island/kalendar.conf
+# Změna platí pro další načtení kalendáře (načtená data se drží max. 5 minut).
+
+# ano = jen schůzky s klienty; ne = všechny události
+jen_schuzky = ano
+
+# ano = zobrazit i Google Úkoly s termínem (stejný filtr); ne = jen události.
+# Google u úkolů nevrací čas, v kalendáři jsou vždy „na celý den“.
+# Po přepnutí na ano je potřeba Google Tasks API a nové přihlášení (viz README).
+ukoly = ne
+
+# Zkratky na začátku názvu schůzky (velkými písmeny), za nimi jméno klienta.
+# Např. „TA Jan Novák“, „ST - Novák Jan“, „PR: Jana Dvořáková“.
+zkratky = TA ST PR

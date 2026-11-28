@@ -1,0 +1,712 @@
+/* Dynamic Island helper: asynchronous weather/update/network polling, persistent
+ * monotonic work timer and XKB layout notifications.
+ * No network or external command runs in the i3 X11 event loop.
+ */
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#include <unistd.h>
+#include <errno.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <dirent.h>
+#include <X11/Xlib.h>
+#include <X11/XKBlib.h>
+
+static volatile sig_atomic_t running=1;
+static void stop(int sig) {(void)sig;running=0;}
+static uint64_t clockms(clockid_t id) {
+ struct timespec ts;
+ return clock_gettime(id,&ts)==0?(uint64_t)ts.tv_sec*1000+ts.tv_nsec/1000000:0;
+}
+static uint64_t nowms(void) {return clockms(CLOCK_MONOTONIC);}
+static uint64_t suspend_offset(void) {return clockms(CLOCK_BOOTTIME)-nowms();}
+static uint64_t realtime_ms(void) {return clockms(CLOCK_REALTIME);}
+static const char *sockpath(void) {
+ static char path[108];
+ const char *custom=getenv("I3_ISLAND_SOCKET"),*xdg=getenv("XDG_RUNTIME_DIR");
+ if(custom && *custom && strlen(custom)<sizeof path) {snprintf(path,sizeof path,"%s",custom);return path;}
+ if(xdg && *xdg && strlen(xdg)<64) snprintf(path,sizeof path,"%s/i3-island.sock",xdg);
+ else snprintf(path,sizeof path,"/tmp/i3-island-%lu.sock",(unsigned long)getuid());
+ return path;
+}
+static int connect_island(void) {
+ int fd=socket(AF_UNIX,SOCK_STREAM,0);struct sockaddr_un a;
+ if(fd<0)return -1;
+ memset(&a,0,sizeof a);a.sun_family=AF_UNIX;
+ snprintf(a.sun_path,sizeof a.sun_path,"%s",sockpath());
+ if(connect(fd,(struct sockaddr*)&a,sizeof a)<0){close(fd);return -1;}
+ fcntl(fd,F_SETFL,fcntl(fd,F_GETFL,0)|O_NONBLOCK);
+ return fd;
+}
+static int send_line(int fd,const char *line) {
+ ssize_t n;size_t length;
+ if(fd<0)return -1;
+ length=strlen(line);
+ n=send(fd,line,length,MSG_DONTWAIT|MSG_NOSIGNAL);
+ return n==(ssize_t)length?0:-1;
+}
+static void notify(int fd,int critical,int seconds,const char *message) {
+ char buf[300];
+ snprintf(buf,sizeof buf,"N|%d|%d|%s\n",critical,seconds,message);
+ (void)send_line(fd,buf);
+}
+static void read_boot_id(char *dest,size_t cap) {
+ FILE *f=fopen("/proc/sys/kernel/random/boot_id","r");
+ if(f && fgets(dest,cap,f)) dest[strcspn(dest,"\n")]=0;
+ else snprintf(dest,cap,"unknown");
+ if(f)fclose(f);
+}
+static const char *timer_filepath(void) {
+ static char path[PATH_MAX];char parent[PATH_MAX],base[PATH_MAX];
+ const char *state=getenv("XDG_STATE_HOME"),*home=getenv("HOME");
+ if(state && *state && strlen(state)<PATH_MAX-80) snprintf(base,sizeof base,"%s",state);
+ else snprintf(base,sizeof base,"%s/.local/state",home&&*home?home:"/tmp");
+ if(strlen(base)+sizeof("/i3-island/timer.state")>=sizeof parent)
+   return "/tmp/i3-island-timer-invalid-path";
+ snprintf(parent,sizeof parent,"%s/i3-island",base);
+ /* Directory permissions are private, and file is never used as code. */
+ if(home && *home && (!state || !*state)) {
+   char p[PATH_MAX];snprintf(p,sizeof p,"%s/.local",home);mkdir(p,0700);
+ }
+ /* XDG_STATE_HOME may be defined but not yet created. */
+ mkdir(base,0700);
+ mkdir(parent,0700);
+ if(strlen(parent)+sizeof("/timer.state")>=sizeof path)
+   return "/tmp/i3-island-timer-invalid-path";
+ snprintf(path,sizeof path,"%s/timer.state",parent);
+ return path;
+}
+#include "island-worktimer.h"
+static int sound_enabled=1;
+static pid_t sound_pid=0;
+static const char *sound_settings_path(void) {
+ static char path[PATH_MAX];
+ const char *timerfile=timer_filepath();
+ if(strlen(timerfile)+sizeof(".sound")>=sizeof path)return "/tmp/i3-island-invalid-sound-settings";
+ snprintf(path,sizeof path,"%s.sound",timerfile);
+ return path;
+}
+static void sound_save(void) {
+ int fd=open(sound_settings_path(),O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW,0600);
+ if(fd>=0){char v=sound_enabled?'1':'0';(void)write(fd,&v,1);close(fd);}
+}
+static void sound_load(void) {
+ char c;int fd=open(sound_settings_path(),O_RDONLY|O_NOFOLLOW);
+ if(fd>=0){if(read(fd,&c,1)==1 && (c=='0'||c=='1'))sound_enabled=(c=='1');close(fd);}
+}
+static void sound_send(int fd) {
+ char buf[12];snprintf(buf,sizeof buf,"S|%d\n",sound_enabled);(void)send_line(fd,buf);
+}
+/* A player is launched only when a timer completes. Nothing polls audio. */
+static void sound_play(void) {
+ const char *home=getenv("HOME"),*data=getenv("XDG_DATA_HOME");
+ const char *override=getenv("I3_ISLAND_TIMER_SOUND");
+ char path[PATH_MAX];pid_t pid;
+ if(!sound_enabled || sound_pid>0)return;
+ if(override && *override && strlen(override)<sizeof path)
+   snprintf(path,sizeof path,"%s",override);
+ else if(data && *data && strlen(data)<sizeof path-40)
+   snprintf(path,sizeof path,"%s/i3-island/timer-done.wav",data);
+ else if(home && *home && strlen(home)<sizeof path-60)
+   snprintf(path,sizeof path,"%s/.local/share/i3-island/timer-done.wav",home);
+ else return;
+ if(access(path,R_OK)!=0)return;
+ pid=fork();
+ if(pid<0)return;
+ if(pid==0) {
+   int null=open("/dev/null",O_RDWR);
+   if(null>=0){dup2(null,STDIN_FILENO);dup2(null,STDOUT_FILENO);dup2(null,STDERR_FILENO);if(null>2)close(null);}
+   execlp("pw-play","pw-play",path,(char*)NULL);
+   execlp("paplay","paplay",path,(char*)NULL);
+   execlp("aplay","aplay","-q",path,(char*)NULL);
+   _exit(127);
+ }
+ sound_pid=pid;
+}
+
+static void timer_send(int fd,uint64_t now) {
+ char line[256],date[11];uint64_t worktoday=0,btoday=0,workall=0,ball=0;
+ int mode=wt.active,state=mode?(wt.running?1:2):0;
+ uint64_t left=mode?wt.mode[mode].left:0;
+ uint64_t total=mode?(mode==3?wt.mode[3].custom_total:wt_phase_length(wt.mode[mode].phase)):0;
+ if(mode==1||mode==2){wt_day_of(realtime_ms(),date);wt_totals(mode,date,&worktoday,&btoday);wt_totals(mode,NULL,&workall,&ball);}
+ snprintf(line,sizeof line,"T|%d|%llu|%llu|%d|%d|%llu|%llu|%llu|%llu\n",state,
+  (unsigned long long)((left+999)/1000),(unsigned long long)((total+999)/1000),mode,
+  mode?wt.mode[mode].phase:0,(unsigned long long)(worktoday/1000),(unsigned long long)(btoday/1000),
+  (unsigned long long)(workall/1000),(unsigned long long)(ball/1000));
+ (void)send_line(fd,line);
+ (void)now;
+}
+/* Caffeine is a supervised sidecar; the helper never blocks X11 or timers.
+ * It must own its inhibitor lifetime and undo all X11 / Dunst changes even
+ * when island-helper disappears (the sidecar checks its parent PID). */
+typedef struct {pid_t pid;int readfd;int enabled;int stopping;char line[240];size_t used;} Caffeine;
+static Caffeine caffeine={.pid=0,.readfd=-1,.enabled=0,.stopping=0};
+static void caffeine_send(int fd) {
+  char line[16];snprintf(line,sizeof line,"F|%d\n",caffeine.pid>0?(caffeine.enabled?1:2):0);
+  (void)send_line(fd,line);
+}
+static const char *caffeine_script(const char *argv0,char *dest,size_t cap) {
+  const char *override=getenv("I3_ISLAND_CAFFEINE_SCRIPT"),*slash;
+  if(override && *override)return override;
+  slash=strrchr(argv0,'/');
+  if(slash && (size_t)(slash-argv0)+sizeof("/caffeine-session.py")<cap) {
+    size_t n=(size_t)(slash-argv0);memcpy(dest,argv0,n);dest[n]=0;
+    strcat(dest,"/caffeine-session.py");return dest;
+  }
+  return "caffeine-session.py";
+}
+static void caffeine_start(int fd,const char *script) {
+  int pipefd[2];pid_t pid;
+  if(caffeine.pid>0 || pipe(pipefd)<0) return;
+  pid=fork();
+  if(pid<0){close(pipefd[0]);close(pipefd[1]);notify(fd,1,5,"Caffeine: nelze spustit");return;}
+  if(pid==0){
+    close(pipefd[0]);
+    if(fd>=0)close(fd);
+    if(dup2(pipefd[1],STDOUT_FILENO)<0)_exit(127);
+    close(pipefd[1]);
+    execlp("python3","python3",script,(char*)NULL);
+    _exit(127);
+  }
+  close(pipefd[1]);fcntl(pipefd[0],F_SETFL,fcntl(pipefd[0],F_GETFL,0)|O_NONBLOCK);
+  caffeine.pid=pid;caffeine.readfd=pipefd[0];caffeine.enabled=0;
+  caffeine.stopping=0;caffeine.used=0;
+  caffeine_send(fd);
+}
+static void caffeine_stop(void) {
+  if(caffeine.pid>0 && !caffeine.stopping){caffeine.stopping=1;kill(caffeine.pid,SIGTERM);}
+}
+static void caffeine_tick(int fd) {
+  char buf[192];ssize_t n;
+  if(caffeine.readfd>=0){
+    while((n=read(caffeine.readfd,buf,sizeof buf))>0){
+      for(ssize_t j=0;j<n;j++){
+        if(buf[j]=='\n'){
+          caffeine.line[caffeine.used]=0;
+          if(!strcmp(caffeine.line,"READY") && !caffeine.stopping){
+            caffeine.enabled=1;caffeine_send(fd);
+          }else if(!strncmp(caffeine.line,"ERROR|",6)){
+            caffeine.enabled=0;caffeine_send(fd);
+            notify(fd,1,6,caffeine.line+6);
+            caffeine_stop();
+          }
+          caffeine.used=0;
+        }else if(caffeine.used<sizeof caffeine.line-1)caffeine.line[caffeine.used++]=buf[j];
+        else caffeine.used=0;
+      }
+    }
+  }
+  if(caffeine.pid>0){
+    int status=0;pid_t ended=waitpid(caffeine.pid,&status,WNOHANG);
+    if(ended==caffeine.pid || (ended<0 && errno==ECHILD)){
+      if(caffeine.readfd>=0)close(caffeine.readfd);
+      caffeine.pid=0;caffeine.readfd=-1;caffeine.enabled=0;
+      caffeine.stopping=0;caffeine.used=0;
+      caffeine_send(fd);
+    }
+  }
+}
+
+/* timer.conf is watched by mtime/size/inode; edits apply without a restart. */
+typedef struct {int exists;long long mtime_s,mtime_ns,size,ino;} ConfStamp;
+static ConfStamp conf_stamp={-1,0,0,0,0};
+static int conf_changed(const char *path){
+ struct stat st;ConfStamp now={0,0,0,0,0};
+ if(*path&&stat(path,&st)==0){now.exists=1;now.mtime_s=(long long)st.st_mtim.tv_sec;
+  now.mtime_ns=(long long)st.st_mtim.tv_nsec;now.size=(long long)st.st_size;now.ino=(long long)st.st_ino;}
+ if(now.exists==conf_stamp.exists&&now.mtime_s==conf_stamp.mtime_s&&now.mtime_ns==conf_stamp.mtime_ns&&
+    now.size==conf_stamp.size&&now.ino==conf_stamp.ino)return 0;
+ conf_stamp=now;return 1;
+}
+static void conf_describe(char *dst,size_t cap){
+ int w=(int)(wtc.work_ms/60000),b=(int)(wtc.break_ms/60000),l=(int)(wtc.last_break_ms/60000);
+ if(l==b)snprintf(dst,cap,"%d× %d min práce / %d min pauza",wtc.rounds,w,b);
+ else snprintf(dst,cap,"%d× %d min práce / %d min pauza, poslední %d min",wtc.rounds,w,b,l);
+}
+static int conf_errors=0; /* invalid lines in the last loaded timer.conf */
+static void conf_error_notice(int fd){
+ if(!conf_errors)return;
+ char msg[160];snprintf(msg,sizeof msg,"timer.conf: neplatné řádky (%d) – použity výchozí hodnoty",conf_errors);
+ notify(fd,1,8,msg);
+}
+/* Returns 1 if the timer state changed and should be saved/sent. */
+static int conf_reload(int fd,int announce){
+ char path[PATH_MAX];wt_config_path(path,sizeof path);
+ if(!conf_changed(path))return 0;
+ WTConfig c;int errors=0;wt_config_parse(path,&c,&errors);conf_errors=errors;
+ int changed=wt_config_apply(&c);
+ if(announce||errors){
+  char msg[200],desc[120];conf_describe(desc,sizeof desc);
+  const char *what=errors==1?"neplatný řádek ignorován":errors<5?"neplatné řádky ignorovány":"neplatných řádků ignorováno";
+  if(errors)snprintf(msg,sizeof msg,"timer.conf: %d %s – %s",errors,what,desc);
+  else snprintf(msg,sizeof msg,"Časovač: %s",desc);
+  notify(fd,errors?1:0,errors?8:4,msg);
+ }
+ return changed;
+}
+static void timer_command(const char *command,int fd,uint64_t now) {
+ int mins=0,mode=0;uint64_t wall=realtime_ms();
+ if(!strcmp(command,"C|SOUND|0") || !strcmp(command,"C|SOUND|1")) {
+   sound_enabled=command[8]=='1';sound_save();sound_send(fd);return;
+ }
+ if(sscanf(command,"C|MODE|%d",&mode)==1 && (mode==1||mode==2))wt_select(mode,now,wall);
+ else if((sscanf(command,"C|CUSTOM|%d",&mins)==1||sscanf(command,"C|START|%d",&mins)==1) && mins>=1&&mins<=720)wt_custom(mins,now,wall);
+ else if(!strcmp(command,"C|PAUSE"))wt_pause(now,wall);
+ else if(!strcmp(command,"C|RESUME"))wt_resume_at(now,wall);
+ else if(!strcmp(command,"C|RESTART"))wt_restart(now);
+ else if(!strcmp(command,"C|STOP"))wt_stop(now,wall);
+ else if(!strcmp(command,"C|EXPORT")){
+   wt_tick(now,wall);wt_save();
+   /* Export is user-initiated: show the result even while the timer popup is open. */
+   (void)send_line(fd,wt_export()==0?"E|CSV uloženo: timer-report.csv\n":"E|CSV se nepodařilo uložit\n");
+   timer_send(fd,now);return;
+ }else return;
+ wt.offset=suspend_offset();wt_save();timer_send(fd,now);
+}
+/* Battery information comes directly from sysfs; no upower polling. */
+static int read_value(const char *path,char *buf,size_t n) {
+ FILE *f=fopen(path,"r");if(!f)return -1;
+ if(!fgets(buf,(int)n,f)){fclose(f);return -1;}
+ fclose(f);buf[strcspn(buf,"\r\n")]=0;return 0;
+}
+static void battery_read(int *pct,int *ac) {
+ DIR *dir=opendir("/sys/class/power_supply");
+ *pct=-1;*ac=-1;if(!dir)return;
+ struct dirent *e;char path[512],type[64],value[80],status[64]={0};
+ while((e=readdir(dir))) {
+  if(e->d_name[0]=='.')continue;
+  snprintf(path,sizeof path,"/sys/class/power_supply/%s/type",e->d_name);
+  if(read_value(path,type,sizeof type))continue;
+  if(!strcmp(type,"Battery")) {
+   snprintf(path,sizeof path,"/sys/class/power_supply/%s/capacity",e->d_name);
+   if(!read_value(path,value,sizeof value)) {
+    int n=atoi(value);if(n>=0&&n<=100)*pct=n;
+   }
+   snprintf(path,sizeof path,"/sys/class/power_supply/%s/status",e->d_name);
+   (void)read_value(path,status,sizeof status);
+  } else if(!strcmp(type,"Mains") || !strcmp(type,"USB")) {
+   snprintf(path,sizeof path,"/sys/class/power_supply/%s/online",e->d_name);
+   if(!read_value(path,value,sizeof value)&&atoi(value)>0)*ac=1;
+   else if(*ac<0)*ac=0;
+  }
+ }
+ closedir(dir);
+ if(*ac<0)*ac=!strcmp(status,"Charging")||!strcmp(status,"Full");
+}
+static const char *find_weather_script(const char *argv0,char *dest,size_t n) {
+ const char *env=getenv("ISLAND_WEATHER_SCRIPT"),*slash;
+ if(env && *env)return env;
+ slash=strrchr(argv0,'/');
+ if(slash) {size_t len=(size_t)(slash-argv0);
+   if(len+sizeof "/island-weather.sh"<n) {
+     memcpy(dest,argv0,len);dest[len]=0;strcat(dest,"/island-weather.sh");return dest;
+   }
+ }
+ return "./island-weather.sh";
+}
+static void keyboard_label(Display *dpy,int group,char *buf,size_t n) {
+ XkbDescPtr desc=XkbGetMap(dpy,0,XkbUseCoreKbd);
+ if(desc) {
+  if(XkbGetNames(dpy,XkbGroupNamesMask,desc)==Success &&
+     desc->names && group>=0 && group<XkbNumKbdGroups && desc->names->groups[group]!=None) {
+    char *v=XGetAtomName(dpy,desc->names->groups[group]);
+    if(v) {size_t i;snprintf(buf,n,"%s",v);
+      for(i=0;buf[i];i++)if(buf[i]=='|'||buf[i]=='\n')buf[i]=' ';
+      XFree(v);XkbFreeKeyboard(desc,0,True);return;}
+  }
+  XkbFreeKeyboard(desc,0,True);
+ }
+ snprintf(buf,n,"skupina %d",group+1);
+}
+/* Internet checks are a subprocess with hard HTTP/timeout bounds. No network
+ * operation is executed inside the main helper (or the window manager). */
+static int probe_http(const char *url) {
+ char cmd[512],code[16]={0};FILE *f;int st;
+ snprintf(cmd,sizeof cmd,
+  "curl --silent --show-error --location --max-time 5 --connect-timeout 3 "
+  "--output /dev/null --write-out '%%{http_code}' '%s' 2>/dev/null",url);
+ f=popen(cmd,"r");if(!f)return 0;
+ (void)fgets(code,sizeof code,f);st=pclose(f);
+ return st==0 && !strcmp(code,"204");
+}
+static pid_t start_net_probe(void) {
+ pid_t pid=fork();
+ if(pid==0) {
+   int ok=probe_http("https://cp.cloudflare.com/generate_204");
+   if(!ok)ok=probe_http("https://www.google.com/generate_204");
+   _exit(ok?0:1);
+ }
+ return pid;
+}
+/* Single output pipe for non-blocking weather/updates worker results. */
+typedef struct {pid_t pid;int fd;uint64_t began;char buf[4096];size_t len;} Worker;
+static void worker_start(Worker *w,int kind,const char *script,uint64_t now) {
+ int fds[2];pid_t pid;
+ if(w->pid>0 || pipe(fds)<0)return;
+ pid=fork();
+ if(pid<0){close(fds[0]);close(fds[1]);return;}
+ if(pid==0) {
+   close(fds[0]);dup2(fds[1],STDOUT_FILENO);close(fds[1]);
+   int null=open("/dev/null",O_WRONLY);if(null>=0){dup2(null,STDERR_FILENO);close(null);}
+   if(kind==0)execlp("timeout","timeout","24s","/bin/bash",script,(char*)NULL);
+   else {
+     char line[512];int count=0;
+     FILE *f=popen("timeout 25s sh -c 'checkupdates 2>/dev/null; yay -Qua 2>/dev/null'","r");
+     if(f){while(fgets(line,sizeof line,f))if(line[0]!='\n')count++;pclose(f);}
+     printf("U|%d\n",count);fflush(stdout);_exit(0);
+   }
+   _exit(127);
+ }
+ close(fds[1]);fcntl(fds[0],F_SETFL,fcntl(fds[0],F_GETFL,0)|O_NONBLOCK);
+ w->pid=pid;w->fd=fds[0];w->began=now;w->len=0;
+}
+static void worker_finish(Worker *w,int fd,int *old_updates,uint64_t now) {
+ if(w->pid<=0)return;
+ for(;;) {
+  ssize_t n=read(w->fd,w->buf+w->len,sizeof w->buf-w->len-1);
+  if(n>0) {w->len+=(size_t)n;w->buf[w->len]=0;
+    if(w->len>=sizeof w->buf-2)break;
+    continue;
+  }
+  if(n<0 && (errno==EINTR))continue;
+  break;
+ }
+ int status=0;pid_t done=waitpid(w->pid,&status,WNOHANG);
+ if(done==0 && now-w->began>30000) {kill(w->pid,SIGTERM);done=waitpid(w->pid,&status,WNOHANG);}
+ if(done==0)return;
+ if(w->len>1) {
+  w->buf[w->len]=0;
+  if(!strncmp(w->buf,"W|",2))send_line(fd,w->buf);
+  else if(!strncmp(w->buf,"U|",2)) {
+    int updates=atoi(w->buf+2);
+    if(*old_updates>=0 && updates>*old_updates) {
+      char notice[140];snprintf(notice,sizeof notice,"Aktualizace Arch/AUR: %d balíčků",updates);
+      notify(fd,0,4,notice);
+    }
+    *old_updates=updates;
+  }
+ }
+ close(w->fd);w->fd=-1;w->pid=0;w->len=0;
+}
+
+/* Google integration runs only when requested, as a bounded worker. The WM
+ * never makes HTTP requests. Events and tokens are not written to logs. */
+typedef struct {
+ pid_t pid; int pipefd; uint64_t began; int is_day,is_month,is_auth;
+ char key[16],rx[2048]; size_t rxlen;
+ char collect[65536]; size_t used;
+ char cache[65536],cachekey[16]; size_t cachelen; uint64_t cachetime;
+ int finished_ok,failed;
+} GoogleJob;
+static void google_stop(GoogleJob *g) {
+ if(g->pid>0) {kill(g->pid,SIGTERM);(void)waitpid(g->pid,NULL,WNOHANG);}
+ if(g->pipefd>=0) close(g->pipefd);
+ g->pid=0;g->pipefd=-1;g->rxlen=g->used=0;
+}
+static void google_start(GoogleJob *g,const char *script,const char *action,
+                         const char *value,int fd,uint64_t now,int bypass_cache) {
+ int pipes[2];pid_t pid;
+ if(!script||!*script)return;
+ if((!strcmp(action,"day") || !strcmp(action,"month")) && !bypass_cache && g->cachelen &&
+    !strcmp(g->cachekey,value) && now>=g->cachetime && now-g->cachetime<300000) {
+   /* send cached lines separately: island's read buffer parses newline frames */
+   const char *p=g->cache,*end=p+g->cachelen;
+   while(p<end) {
+     const char *nl=memchr(p,'\n',(size_t)(end-p));size_t len=nl?(size_t)(nl-p)+1:(size_t)(end-p);
+     char line[2048];
+     if(len<sizeof line) {memcpy(line,p,len);line[len]=0;(void)send_line(fd,line);}
+     p+=len;
+   }
+   return;
+ }
+ google_stop(g);
+ if(strcmp(action,"day")!=0 && strcmp(action,"month")!=0)g->cachelen=0;
+ if(pipe(pipes)<0)return;
+ pid=fork();
+ if(pid<0){close(pipes[0]);close(pipes[1]);return;}
+ if(pid==0) {
+   int null=open("/dev/null",O_RDWR);
+   close(pipes[0]);dup2(pipes[1],STDOUT_FILENO);close(pipes[1]);
+   if(null>=0){dup2(null,STDIN_FILENO);dup2(null,STDERR_FILENO);if(null>2)close(null);}
+   if(value && *value)execlp("python3","python3","-u",script,action,value,(char*)NULL);
+   else execlp("python3","python3","-u",script,action,(char*)NULL);
+   _exit(127);
+ }
+ close(pipes[1]);fcntl(pipes[0],F_SETFL,fcntl(pipes[0],F_GETFL,0)|O_NONBLOCK);
+ g->pid=pid;g->pipefd=pipes[0];g->began=now;
+ g->is_day=!strcmp(action,"day");g->is_month=!strcmp(action,"month");g->is_auth=!strcmp(action,"auth");g->rxlen=g->used=0;g->finished_ok=0;g->failed=0;
+ snprintf(g->key,sizeof g->key,"%s",value?value:"");
+ if(g->is_month) {
+   char line[48];snprintf(line,sizeof line,"G|MONTHWAIT|%s\n",value?value:"");
+   (void)send_line(fd,line);
+ } else (void)send_line(fd,"G|WAIT\n");
+}
+static void google_input(GoogleJob *g,GoogleJob *month,const char *s,
+                         const char *script,int fd,uint64_t now) {
+ if(!strncmp(s,"C|GCAL|MONTH|",13)) {
+   const char *key=s+13;int i,valid=strlen(key)==7;
+   for(i=0;i<7 && valid;i++)if(i==4?key[i]!='-':key[i]<'0'||key[i]>'9')valid=0;
+   if(valid && key[5]>='0' && key[5]<='1' &&
+      !(key[5]=='0' && key[6]=='0') && !(key[5]=='1' && key[6]>'2'))
+     google_start(month,script,"month",key,fd,now,0);
+   return;
+ }
+
+ if(!strncmp(s,"C|GCAL|DAY|",11)) {
+   const char *date=s+11;int i,valid=strlen(date)==10;
+   for(i=0;i<10 && valid;i++)if((i==4||i==7)?date[i]!='-':(date[i]<'0'||date[i]>'9'))valid=0;
+   if(valid)google_start(g,script,"day",date,fd,now,0);
+ } else if(!strcmp(s,"C|GCAL|REFRESH")) {
+   if(g->key[0]) {char key[16];snprintf(key,sizeof key,"%s",g->key);
+     google_start(g,script,"day",key,fd,now,1);}
+ } else if(!strcmp(s,"C|GCAL|LIST"))google_start(g,script,"list",NULL,fd,now,0);
+ else if(!strcmp(s,"C|GCAL|AUTH"))google_start(g,script,"auth",NULL,fd,now,0);
+ else if(!strncmp(s,"C|GCAL|SAVE|",12)) {
+   const char *n=s+12;int i,valid=*n && strlen(n)<=10;
+   for(i=0;n[i] && valid;i++)if(!((n[i]>='0'&&n[i]<='9')||(n[i]>='a'&&n[i]<='f')||(n[i]>='A'&&n[i]<='F')))valid=0;
+   if(valid) {
+     /* A new calendar selection invalidates both day and month results. */
+     month->cachelen=0;
+     google_stop(month);
+     google_start(g,script,"save",n,fd,now,0);
+   }
+ }
+ else if(!strncmp(s,"C|GCAL|TOGGLE|",14)) {
+   const char *n=s+14;int i,valid=*n && strlen(n)<=2;
+   for(i=0;n[i] && valid;i++)if(n[i]<'0'||n[i]>'9')valid=0;
+   if(valid) {
+     month->cachelen=0;google_stop(month);
+     google_start(g,script,"toggle",n,fd,now,0);
+   }
+ }
+}
+static void google_line(GoogleJob *g,int fd,const char *line) {
+ char wire[2048];size_t len=strlen(line);
+ if(len<3 || strncmp(line,"G|",2) || len>=sizeof wire-2)return;
+ memcpy(wire,line,len);wire[len]='\n';wire[len+1]=0;
+ if(((g->is_day && !strncmp(line,"G|ERR|",6)) ||
+     (g->is_month && !strncmp(line,"G|MONTHERR|",11))) && g->cachelen &&
+    !strcmp(g->cachekey,g->key)) {g->failed=1;return;}
+ (void)send_line(fd,wire);
+ if((g->is_day || g->is_month) && g->used+len+1<sizeof g->collect) {
+   memcpy(g->collect+g->used,wire,len+1);g->used+=len+1;
+   if((g->is_day && !strncmp(line,"G|END|DAY|",10)) ||
+      (g->is_month && !strncmp(line,"G|MONTH|",8))) {
+     g->finished_ok=1;
+     memcpy(g->cache,g->collect,g->used);g->cachelen=g->used;
+     g->cachetime=nowms();
+     snprintf(g->cachekey,sizeof g->cachekey,"%s",g->key);
+   }
+ }
+}
+static void google_tick(GoogleJob *g,int fd,uint64_t now) {
+ if(g->pid<=0)return;
+ for(;;) {
+   char buf[2048];ssize_t n=read(g->pipefd,buf,sizeof buf);
+   if(n<=0)break;
+   for(ssize_t i=0;i<n;i++) {
+     if(buf[i]=='\n') {
+       g->rx[g->rxlen]=0;google_line(g,fd,g->rx);g->rxlen=0;
+     } else if(g->rxlen<sizeof g->rx-1) g->rx[g->rxlen++]=buf[i];
+     else g->rxlen=0;
+   }
+ }
+ int status=0;pid_t done=waitpid(g->pid,&status,WNOHANG);
+ uint64_t maxruntime=g->is_auth?180000:45000;
+ if(done==0 && now-g->began>maxruntime) {
+   kill(g->pid,SIGKILL);(void)waitpid(g->pid,&status,0);done=g->pid;
+   if(g->is_month) {
+     char line[128];snprintf(line,sizeof line,"G|MONTHERR|%s|Požadavek vypršel\n",g->key);
+     (void)send_line(fd,line);
+   } else (void)send_line(fd,"G|ERR|Požadavek vypršel\n");
+ }
+ if(done==0)return;
+ if((g->is_day || g->is_month) && g->failed && g->cachelen && !strcmp(g->cachekey,g->key)) {
+   const char *pos=g->cache,*end=g->cache+g->cachelen;
+   while(pos<end) {
+     const char *nl=memchr(pos,'\n',(size_t)(end-pos));
+     size_t len=nl?(size_t)(nl-pos)+1:(size_t)(end-pos);
+     char wire[2048];
+     if(len<sizeof wire) {memcpy(wire,pos,len);wire[len]=0;(void)send_line(fd,wire);}
+     pos+=len;
+   }
+   if(g->is_month) {
+     char line[50];snprintf(line,sizeof line,"G|MONTHSTALE|%s\n",g->key);
+     (void)send_line(fd,line);
+   } else (void)send_line(fd,"G|STALE\n");
+ }
+ if((g->is_day || g->is_month) && g->finished_ok && g->used<=sizeof g->cache) {
+   memcpy(g->cache,g->collect,g->used);
+   g->cachelen=g->used;g->cachetime=now;
+   snprintf(g->cachekey,sizeof g->cachekey,"%s",g->key);
+ }
+ close(g->pipefd);g->pipefd=-1;g->pid=0;g->rxlen=g->used=0;
+}
+int main(int argc,char **argv) {
+ int fd=-1,old_updates=-1,old_group=-1;
+ char line[1024],rx[512],scriptpath[PATH_MAX],google_script[PATH_MAX];size_t rxlen=0;
+ uint64_t next_conn=0,next_weather=0,next_updates=0,next_battery=0,next_net=0;
+  int battery_percent=-1,battery_ac=1,battery_low=0,battery_critical=0;
+ uint64_t last_timer_second=UINT64_MAX,next_save=0,next_timer_refresh=0,net_began=0;
+ uint64_t next_conf=0,next_daycheck=0;
+ int net_state=-1,net_fail=0,net_ok=0;
+ char caffeine_path[PATH_MAX];
+ const char *caffeine_runner=caffeine_script(argv[0],caffeine_path,sizeof caffeine_path);
+ pid_t net_pid=0;Worker weather={.pid=0,.fd=-1},updates={.pid=0,.fd=-1};
+ GoogleJob google={.pid=0,.pipefd=-1},google_month={.pid=0,.pipefd=-1};
+ Display *kdpy=NULL;int xi_opcode=0,xkb_evt=0,xkb_err=0;
+ int xkb_major=XkbMajorVersion,xkb_minor=XkbMinorVersion;
+ const char *script=find_weather_script(argv[0],scriptpath,sizeof scriptpath);
+ const char *override_google=getenv("I3_ISLAND_GOOGLE_SCRIPT");
+ if(override_google && *override_google)snprintf(google_script,sizeof google_script,"%s",override_google);
+ else {
+   const char *slash=strrchr(argv[0],'/');
+   if(slash && (size_t)(slash-argv[0])+sizeof("/google-calendar.py")<sizeof google_script) {
+     size_t n=(size_t)(slash-argv[0]);memcpy(google_script,argv[0],n);google_script[n]=0;
+     strcat(google_script,"/google-calendar.py");
+   } else snprintf(google_script,sizeof google_script,"google-calendar.py");
+ }
+ (void)argc;
+ signal(SIGINT,stop);signal(SIGTERM,stop);signal(SIGPIPE,SIG_IGN);
+ sound_load();(void)conf_reload(-1,0);
+ char wtboot[64];read_boot_id(wtboot,sizeof wtboot);wt_load(nowms(),wtboot,suspend_offset());
+ kdpy=XOpenDisplay(NULL);
+ if(kdpy) {
+  if(XkbQueryExtension(kdpy,&xi_opcode,&xkb_evt,&xkb_err,&xkb_major,&xkb_minor)) {
+   XkbStateRec state;
+   XkbSelectEvents(kdpy,XkbUseCoreKbd,XkbStateNotifyMask,XkbStateNotifyMask);
+   if(XkbGetState(kdpy,XkbUseCoreKbd,&state)==Success)old_group=state.group;
+  } else {XCloseDisplay(kdpy);kdpy=NULL;}
+ }
+ while(running) {
+  uint64_t now=nowms();
+  if(fd<0 && now>=next_conn) {
+    fd=connect_island();next_conn=now+3000;
+    if(fd>=0){rxlen=0;next_weather=0;next_battery=0;next_updates=0;last_timer_second=UINT64_MAX;sound_send(fd);caffeine_send(fd);conf_error_notice(fd);}
+  }
+  if(fd>=0) {
+    char buf[256];ssize_t n;
+    while((n=read(fd,buf,sizeof buf))>0) {
+      for(ssize_t j=0;j<n;j++) {
+        if(buf[j]=='\n') {rx[rxlen]=0;if(!strncmp(rx,"C|GCAL|",7))google_input(&google,&google_month,rx,google_script,fd,now);
+          else if(!strcmp(rx,"C|CAFFEINE|TOGGLE")){
+            if(caffeine.pid>0)caffeine_stop();
+            else caffeine_start(fd,caffeine_runner);
+          } else timer_command(rx,fd,now);
+          rxlen=0;last_timer_second=UINT64_MAX;}
+        else if(rxlen<sizeof rx-1)rx[rxlen++]=buf[j];else rxlen=0;
+      }
+    }
+    if(n==0 || (n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR)) {
+      close(fd);fd=-1;next_conn=now+3000;
+    }
+  }
+  /* CLOCK_MONOTONIC excludes time spent asleep: preserve a running timer
+   * over idle, screen locks and suspend/resume. A wake-up must never become
+   * an implicit PAUSE. The active timer advances only for awake elapsed time.
+   * (1.0.19) */
+  wt.offset=suspend_offset();
+  int mode_before=wt.active;
+  int transition=wt_tick(now,realtime_ms());
+  if(transition){
+    char msg[180];
+    if(transition==2)snprintf(msg,sizeof msg,"Vlastní časovač dokončen");
+    else snprintf(msg,sizeof msg,"%s: %s (%d min)",wt_name(mode_before),
+       wt_is_break(wt.mode[mode_before].phase)?"Plánovaná přestávka":"Práce",
+       (int)(wt_phase_length(wt.mode[mode_before].phase)/60000));
+    notify(fd,0,5,msg);sound_play();wt_save();last_timer_second=UINT64_MAX;
+  }
+  /* Edited timer.conf applies within 5 s; a new work day resets paused cycles. */
+  if(now>=next_conf){
+    if(conf_reload(fd,1)){wt_save();last_timer_second=UINT64_MAX;}
+    next_conf=now+5000;
+  }
+  if(now>=next_daycheck){
+    if(wt_daily_check(realtime_ms())){wt_save();last_timer_second=UINT64_MAX;}
+    next_daycheck=now+30000;
+  }
+  uint64_t second=wt.active?(wt.mode[wt.active].left+999)/1000:0;
+  if(fd>=0 && (last_timer_second==UINT64_MAX || (wt.running && second!=last_timer_second) || now>=next_timer_refresh)) {
+    timer_send(fd,now);last_timer_second=second;next_timer_refresh=now+60000;
+  }
+  if(wt.running && now>=next_save) {wt_save_periodic();next_save=now+15000;}
+  if(now>=next_battery) {
+    int old_ac=battery_ac;
+    battery_read(&battery_percent,&battery_ac);
+    if(old_ac!=battery_ac){next_weather=0;next_net=0;if(battery_ac)next_updates=0;}
+    if(fd>=0){char b[48];snprintf(b,sizeof b,"B|%d|%d\n",battery_percent,battery_ac);(void)send_line(fd,b);}
+    if(battery_percent>=0 && !battery_ac) {
+      if(battery_percent<=10 && !battery_critical){notify(fd,1,5,"Kriticky nízká baterie (10 % nebo méně)");battery_critical=1;}
+      else if(battery_percent<=20 && !battery_low){notify(fd,0,5,"Nízká baterie (20 % nebo méně)");battery_low=1;}
+    }
+    if(battery_ac || battery_percent>25)battery_low=battery_critical=0;
+    next_battery=now+60000;
+  }
+  if(kdpy)while(XPending(kdpy)) {
+    XEvent e;XNextEvent(kdpy,&e);
+    if(e.type==xkb_evt && ((XkbEvent*)&e)->any.xkb_type==XkbStateNotify) {
+      int group=((XkbEvent*)&e)->state.group;
+      if(group!=old_group && old_group>=0 && fd>=0) {
+        char label[96];keyboard_label(kdpy,group,label,sizeof label);
+        snprintf(line,sizeof line,"Rozložení klávesnice: %s",label);notify(fd,0,3,line);
+      }
+      old_group=group;
+    }
+  }
+  if(fd>=0 && now>=next_weather) {worker_start(&weather,0,script,now);next_weather=now+(battery_ac?1800000:3600000);}
+  if(fd>=0 && battery_ac && now>=next_updates) {worker_start(&updates,1,NULL,now);next_updates=now+3600000;}
+  worker_finish(&weather,fd,&old_updates,now);
+  worker_finish(&updates,fd,&old_updates,now);
+  google_tick(&google,fd,now);
+  google_tick(&google_month,fd,now);
+  if(now>=next_net && net_pid==0) {net_pid=start_net_probe();net_began=now;next_net=now+(battery_ac?30000:90000);}
+  if(net_pid>0) {
+    int status=0;pid_t end=waitpid(net_pid,&status,WNOHANG);
+    if(end==0 && now-net_began>16000) {kill(net_pid,SIGKILL);waitpid(net_pid,&status,0);end=net_pid;status=1;}
+    if(end==net_pid) {
+      int ok=WIFEXITED(status)&&WEXITSTATUS(status)==0;net_pid=0;
+      if(ok) {net_fail=0;if(net_ok<2)net_ok++;
+        if(net_ok>=2 && net_state!=1) {
+          if(net_state==0)notify(fd,0,5,"Internetové připojení obnoveno");
+          net_state=1;
+        }
+      } else {net_ok=0;if(net_fail<2)net_fail++;
+        if(net_fail>=2 && net_state!=0) {
+          net_state=0;notify(fd,0,5,"Internetové připojení není dostupné");
+        }
+      }
+    }
+  }
+  caffeine_tick(fd);
+  if(sound_pid>0) {
+    int status=0;pid_t ended=waitpid(sound_pid,&status,WNOHANG);
+    if(ended==sound_pid || (ended<0 && errno==ECHILD))sound_pid=0;
+  }
+  struct timespec sl={.tv_sec=0,.tv_nsec=200000000};nanosleep(&sl,NULL);
+ }
+ caffeine_stop();
+ if(caffeine.readfd>=0)close(caffeine.readfd);
+ if(fd>=0)close(fd);
+ if(weather.pid>0)kill(weather.pid,SIGTERM);
+ if(updates.pid>0)kill(updates.pid,SIGTERM);
+ if(net_pid>0)kill(net_pid,SIGTERM);
+ if(sound_pid>0){kill(sound_pid,SIGTERM);waitpid(sound_pid,NULL,0);}
+ google_stop(&google);
+ google_stop(&google_month);
+ if(kdpy)XCloseDisplay(kdpy);
+ wt_tick(nowms(),realtime_ms());wt_save();
+ return 0;
+}

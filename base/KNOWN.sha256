@@ -1,0 +1,7 @@
+# Nezměněné starší verze nainstalovaných skriptů: nahradí se novou verzí bez slučování (1.0.21, původní vyhledávač).
+15612df9f19bbe554a93292b761e9b808e5cce1b16367e1287f2bd664bd037bd  google-calendar.py
+0e313a3d7aa82374a98cd64d8678538bc79e0b20549702648a6f38cca759e3f6  island-client-search.py
+# Nezměněná i3-island.c / README.md / VERSION z 1.0.22 (aktualizace 1.0.22 → 1.0.24 bez slučování).
+abdf3ceb2c33d9b9b595ed390a203d0d89b4f2a8486c146a67db4ce57c959986  i3-island.c
+e94a2e469d521726cb07fb8bc9e5cdaff7c38c872a82fc1c1c9330e00c9ee922  README.md
+c35ad504909101c7e61ecdee29d8ed743a9908fe4e8f1798bcc2a7ed28c645cc  VERSION

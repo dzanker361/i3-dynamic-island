@@ -1,0 +1,13 @@
+# sestavené programy (instalátor je vždy sestaví znovu na cílovém počítači)
+/i3-island
+/i3-helper
+/quick-notes-x11
+*.o
+__pycache__/
+# výstupy instalátoru
+/konflikty/
+# osobní data a tokeny nikdy do gitu
+*.tar.gz
+google-oauth-client.json
+google-token.json
+rclone.conf

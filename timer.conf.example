@@ -1,0 +1,23 @@
+# i3 Dynamic Island – nastavení pracovních časovačů (Projekt, Poradenská práce)
+# Umístění: ~/.config/i3-island/timer.conf
+# Změny se projeví do 5 s bez restartu; Island ukáže potvrzení nebo chybu.
+# Smazaný řádek nebo chybějící soubor = výchozí hodnota uvedená níže.
+
+# Délka jednoho pracovního bloku v minutách (1–180)
+prace_min = 50
+
+# Délka pauzy mezi bloky v minutách (1–120)
+pauza_min = 10
+
+# Délka poslední pauzy v cyklu (1–120); bez tohoto řádku = stejná jako pauza_min
+posledni_pauza_min = 10
+
+# Počet pracovních bloků v cyklu (1–8). 1 = práce/pauza stále dokola (jako dosud).
+kola = 1
+
+# Nový pracovní den vrátí pozastavený cyklus na Práce 1 (ano / ne)
+# Evidence (denní a celkové součty, CSV) se nemaže.
+denni_vynulovani = ano
+
+# Hodina, kdy začíná nový pracovní den (0–23); práce po půlnoci patří ještě ke včerejšku
+zacatek_dne = 4

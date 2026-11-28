@@ -1,0 +1,11 @@
+Oprava regresního problému s fonty a ikonami tagů:
+
+1. V předchozím ZIPu byla omylem přibalena binárka i3-island sestavená bez Xft.
+2. Tento ZIP neobsahuje binární spustitelné soubory. Instalátor je vždy znovu přeloží na cílovém Arch Linuxu.
+3. Instalátor ověřuje přítomnost fontconfig + Xft a výsledný link na libXft; v případě chyby nezasáhne do stávající instalace.
+4. Zůstávají zachovány opravy časovače a Export CSV.
+
+Instalace:
+  bash install-local.sh
+  bash restart-live.sh
+Původní nastavení i3, rozložení tagů ani fonty v kódu nebyly změněny.
