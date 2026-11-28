@@ -1,4 +1,4 @@
-# Vytvořeno: 2026-11-28 22:35 na ? skriptem zabal-dotfiles.sh
+# Vytvořeno: 2026-11-28 22:37 na ? skriptem zabal-dotfiles.sh
 OLD_HOME=/home/dl
 OLD_USER=dl
 ZSH_FRAMEWORK=.oh-my-zsh https://github.com/ohmyzsh/ohmyzsh.git
