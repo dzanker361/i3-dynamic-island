@@ -47,6 +47,9 @@ EXCLUDES=(
   '*.pid' 'socket' '*.sock' 'lyrics' 'cookies*' 'sessions'
   'qsettings' 'webengine' 'autoconfig.yml.bak' '__pycache__' '.git' '*.swp' 'tagged'
   '*.key' '*.pem' 'id_*' 'token*' '*token.json' 'rclone.conf'
+  'log' 'last_state' 'last_playlist' 'contacts*' '.env' '*.env' '.bw-session'
+  # odkazy *.wants/ vytvoří na novém PC až 'systemctl --user enable' (jen u služeb, jejichž program existuje)
+  '*.wants'
 )
 SKIP_BIN=(i3-island i3-island-session i3-island-restore-polybar)   # instaluje install.sh
 MAX_FILE=$((5*1024*1024))
@@ -66,7 +69,7 @@ copy_home(){ # $1 cesta relativně k HOME
   local rel="$1"
   [[ -e "$HOME/$rel" || -L "$HOME/$rel" ]] || return 0
   (cd "$HOME" && tar "${excl_args[@]}" -cf - -- "$rel") | (cd "$OUT/home" && tar -xf -)
-  say "  + ~/$rel"
+  if [[ -e "$OUT/home/$rel" || -L "$OUT/home/$rel" ]]; then say "  + ~/$rel"; fi
 }
 
 say "==> Konfigurace programů"
@@ -94,7 +97,10 @@ if [[ -d "$HOME/.local/bin" ]]; then
   while IFS= read -r -d '' f; do
     name="${f#"$HOME/.local/bin/"}"
     [[ " ${SKIP_BIN[*]} " == *" $name "* ]] && continue
-    if [[ -L "$f" ]]; then
+    if [[ -L "$f" ]] && [[ "$(readlink -f -- "$f")" != "$HOME/.local/bin/"* ]]; then
+      # odkaz do virtualenvu/pipx/uv apod. – na novém PC by vedl nikam
+      say "SYMLINK_SKIPPED=~/.local/bin/$name -> $(readlink -- "$f")" >>"$MANIFEST"
+    elif [[ -L "$f" ]]; then
       mkdir -p "$OUT/home/.local/bin/$(dirname "$name")"; cp -P -- "$f" "$OUT/home/.local/bin/$name"
     elif is_text "$f"; then
       mkdir -p "$OUT/home/.local/bin/$(dirname "$name")"; cp -p -- "$f" "$OUT/home/.local/bin/$name"
@@ -151,10 +157,37 @@ systemctl list-unit-files --state=enabled --no-legend 2>/dev/null | awk '{print 
 [[ -f "$HOME/.local/libexec/dwm-island/island-client-search.py" ]] && say "HAS_SEARCH=1" >>"$MANIFEST"
 [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */zsh ]] && say "LOGIN_SHELL=zsh" >>"$MANIFEST"
 
+say "==> Soubory, na které se configy a skripty odkazují"
+# Malé soubory/složky v ~/.config (do 5 MB) se doberou automaticky; ostatní se jen vypíšou.
+missing=0
+declare -A seen_ref=()
+while IFS= read -r p; do
+  abs="${p/#\~/$HOME}"; abs="${abs/#\$HOME/$HOME}"; abs="${abs%/}"
+  [[ "$abs" == "$HOME/"* && -e "$abs" ]] || continue
+  rel="${abs#"$HOME/"}"
+  [[ -n "${seen_ref[$rel]:-}" ]] && continue; seen_ref[$rel]=1
+  [[ -e "$OUT/home/$rel" ]] && continue
+  grep -qxF "BINARY_SKIPPED=~/$rel" "$MANIFEST" && continue
+  case "$rel" in .local/bin/i3-island*|.local/libexec/i3-island/*|.local/libexec/dwm-island/*|.local/state*|.cache*|.config/i3-island/*|.local/share|.config/rclone*) continue ;; esac
+  if [[ "$rel" == .config/* ]] && (( $(du -sk -- "$abs" | cut -f1) <= 5120 )); then
+    copy_home "$rel"
+    [[ -e "$OUT/home/$rel" ]] && continue
+  fi
+  say "NOT_COLLECTED=~/$rel" >>"$MANIFEST"; say "  ? ~/$rel"; missing=1
+done < <(grep -rhoE "(~|\\\$HOME|$HOME)/[A-Za-z0-9._/@+-]+" "$OUT/home" "$OUT/usr-local-bin" 2>/dev/null | sed 's/[.,;:]$//' | sort -u)
+((missing)) && say "  (? = používá se, ale nesebral jsem: data, velké složky nebo jiné projekty; potřebuješ-li je, přidej je jako argumenty)"
+
 say "==> Kontrola hesel a tokenů"
 # klíčové slovo s přiřazenou hodnotou (password = xyz…), nebo typický tvar tokenu/klíče
 PATTERN="((password|passwd|heslo|secret|api[_-]?key|access[_-]?token|refresh_token|client_secret)[\"']?[[:space:]]*[:=][[:space:]]*[\"']?[^[:space:]\"'\$]{6,}|BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]{20}|github_pat_|GOCSPX-|AIza[0-9A-Za-z_-]{30}|xox[bp]-)"
-mapfile -t sus < <(grep -rIlE -i "$PATTERN" "$OUT" 2>/dev/null | grep -v -e '/balicky-' -e '/systemd-' -e '/MANIFEST.txt$' || true)
+# dotfiles-povolene.txt: cesty (glob, relativně k dotfiles/), které jsi zkontroloval a jsou bezpečné
+ALLOW="$HERE/dotfiles-povolene.txt"
+allowed(){ local r="$1" g; [[ -f "$ALLOW" ]] || return 1
+  while IFS= read -r g; do g="${g%%#*}"; g="${g%"${g##*[![:space:]]}"}"; [[ -n "$g" ]] || continue
+    # shellcheck disable=SC2053
+    [[ "$r" == $g ]] && return 0; done <"$ALLOW"; return 1; }
+mapfile -t sus < <(grep -rIlE -i "$PATTERN" "$OUT" 2>/dev/null | grep -v -e '/balicky-' -e '/systemd-' -e '/MANIFEST.txt$' |
+                   while IFS= read -r f; do allowed "${f#"$OUT/"}" || printf '%s\n' "$f"; done || true)
 if ((${#sus[@]})); then
   for f in "${sus[@]}"; do
     rel="${f#"$OUT/"}"
@@ -162,24 +195,12 @@ if ((${#sus[@]})); then
   done
   warn "${#sus[@]} souborů vypadá, že obsahují heslo nebo token – přesunul jsem je do dotfiles-podezrele/ (mimo git):"
   for f in "${sus[@]}"; do warn "  ${f#"$OUT/"}"; done
-  warn "Projdi je. Bezpečné soubory vrať ručně do dotfiles/, ostatní přenes přes flashku."
+  warn "Projdi je. Bezpečné cesty zapiš do dotfiles-povolene.txt (např. home/.config/qutebrowser/userscripts/*)"
+  warn "a spusť skript znovu. Skutečná hesla přenes přes flashku."
 fi
 
-say "==> Odkazy na soubory, které nejsou sebrané"
-missing=0
-while IFS= read -r p; do
-  abs="${p/#\~/$HOME}"; abs="${abs/#\$HOME/$HOME}"
-  [[ -e "$abs" ]] || continue
-  rel="${abs#"$HOME/"}"
-  [[ "$abs" == "$HOME/"* ]] || continue
-  [[ -e "$OUT/home/$rel" || -e "$SUSPECT/home/$rel" ]] && continue
-  grep -qxF "BINARY_SKIPPED=~/$rel" "$MANIFEST" && continue
-  case "$rel" in .local/bin/i3-island*|.local/libexec/i3-island/*|.local/state/*|.cache/*|.config/i3-island/*) continue ;; esac
-  say "NOT_COLLECTED=~/$rel" >>"$MANIFEST"; say "  ? ~/$rel"; missing=1
-done < <(grep -rhoE "(~|\\\$HOME|$HOME)/[A-Za-z0-9._/@+-]+" "$OUT/home" "$OUT/usr-local-bin" 2>/dev/null | sed 's/[.,;:]$//' | sort -u)
-((missing)) && say "  (tyto cesty se v configu/skriptech používají; potřebuješ-li je, spusť znovu s nimi jako argumenty)"
 
-grep -q '^dotfiles-podezrele/' "$HERE/.gitignore" 2>/dev/null || say "dotfiles-podezrele/" >>"$HERE/.gitignore"
+grep -qE '^/?dotfiles-podezrele/' "$HERE/.gitignore" 2>/dev/null || say "/dotfiles-podezrele/" >>"$HERE/.gitignore"
 say ""
 say "Hotovo: $(find "$OUT" -type f | wc -l) souborů v dotfiles/. Nic jsem necommitoval."
 say "Projdi:  git -C \"$HERE\" status   a pak:  git add -A && git commit -m 'dotfiles' && git push"

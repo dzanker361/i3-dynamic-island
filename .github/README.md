@@ -29,6 +29,14 @@ projdi je ručně. Binární programy a spouštěče z `pip install` se neuklád
 zapíšou do `dotfiles/MANIFEST.txt`.
 
 Chybí-li něco, přidej to argumentem: `bash zabal-dotfiles.sh ~/.config/neco ~/skripty`.
+Soubor, který kontrola označila omylem (např. ukázkové userscripty qutebrowseru),
+zapiš do `dotfiles-povolene.txt` (cesta relativně k `dotfiles/`, lze použít `*`)
+a spusť sběr znovu.
+
+Nepřenáší se ani jiné projekty se svými daty a virtualenvy (např. `~/.hermes`,
+`~/tobex-monitor`, `~/.local/share/diktuj`). Jejich služby `novy-notebook.sh`
+nezapne, dokud na novém notebooku nebudou; přenes je zvlášť (nejlépe jako vlastní
+git repozitáře).
 
 ## 2. Na novém notebooku: nainstalovat
 

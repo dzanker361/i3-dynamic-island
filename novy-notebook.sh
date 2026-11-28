@@ -195,6 +195,8 @@ if ((DOTS)) && [[ -d "$DOT/home" ]]; then
       fi
       NOTES+=("i3 config ze starého PC je uložen jako $CONFIG.ze-stareho-pc (neprošel i3 -C, nejspíš chybí soubor, na který odkazuje). Oprav ho a přejmenuj na config.")
     fi
+    links="$(grep '^SYMLINK_SKIPPED=' "$DOT/MANIFEST.txt" 2>/dev/null | cut -d= -f2- | sed 's/ -> .*//' | tr '\n' ' ' || true)"
+    [[ -z "$links" ]] || NOTES+=("Programy nainstalované přes pipx/uv/venv se nepřenáší, nainstaluj je znovu: $links")
     bins="$(grep '^BINARY_SKIPPED=' "$DOT/MANIFEST.txt" 2>/dev/null | cut -d= -f2- | tr '\n' ' ' || true)"
     [[ -z "$bins" ]] || NOTES+=("Binární programy ze starého PC se nepřenáší (v gitu by byly bez zdrojáku); doinstaluj je balíčkem nebo zkopíruj ručně, pokud je potřebuješ: $bins")
     while IFS= read -r b; do NOTES+=("Na starém PC se používá, ale nebylo sebráno: $b"); done < <(grep '^NOT_COLLECTED=' "$DOT/MANIFEST.txt" 2>/dev/null | cut -d= -f2-)
@@ -407,16 +409,31 @@ fi
 # Služby a shell jako na starém PC.
 if [[ -f "$DOT/systemd-user.txt" ]]; then
   step "Služby"
+  skipped_units=()
   if systemctl --user daemon-reload >/dev/null 2>&1; then
     while read -r u; do
       [[ -n "$u" ]] || continue
       systemctl --user is-enabled "$u" >/dev/null 2>&1 && continue
-      if systemctl --user cat "$u" >/dev/null 2>&1; then
-        systemctl --user enable "$u" >/dev/null 2>&1 && say "Zapnuta uživatelská služba: $u" || warn "Nelze zapnout $u"
+      systemctl --user cat "$u" >/dev/null 2>&1 || continue
+      # Zapni jen službu, jejíž program na tomto PC existuje (jinak by při každém
+      # přihlášení padala – typicky jiné projekty, které se přes dotfiles nepřenáší).
+      svc="$u"; [[ "$u" == *.service ]] || svc="${u%.*}.service"
+      exec_line="$(systemctl --user show -p ExecStart --value "$svc" 2>/dev/null || true)"
+      prog="$(sed -n 's/.*path=\([^ ;]*\).*/\1/p' <<<"$exec_line" | head -1)"
+      lost=""
+      [[ -n "$prog" && ! -x "$prog" ]] && lost="$prog"
+      # i skripty v argumentech (např. /bin/bash ~/projekt/skript.sh)
+      for a in $(sed -n 's/.*argv\[\]=\([^;]*\);.*/\1/p' <<<"$exec_line"); do
+        [[ -z "$lost" && ( "$a" == "$HOME/"* || "$a" == /usr/local/* ) && ! -e "$a" ]] && lost="$a"
+      done
+      if [[ -n "$lost" ]]; then
+        skipped_units+=("$u ($lost)"); continue
       fi
+      systemctl --user enable "$u" >/dev/null 2>&1 && say "Zapnuta uživatelská služba: $u" || warn "Nelze zapnout $u"
     done < <(read_list "$DOT/systemd-user.txt")
+    ((${#skipped_units[@]})) && NOTES+=("Tyto uživatelské služby jsem nezapnul, chybí jejich program (jiné projekty – přenes je zvlášť a pak: systemctl --user enable --now …): ${skipped_units[*]}")
   else
-    NOTES+=("Uživatelské služby (systemctl --user) teď nejsou dostupné; po přihlášení spusť: xargs -a dotfiles/systemd-user.txt systemctl --user enable")
+    NOTES+=("Uživatelské služby (systemctl --user) teď nejsou dostupné; po přihlášení do i3 spusť znovu: bash novy-notebook.sh --bez-balicku (zapne jen služby, jejichž program existuje).")
   fi
   if [[ -f "$DOT/systemd-system.txt" ]]; then
     mapfile -t sysu < <(read_list "$DOT/systemd-system.txt" | while read -r u; do
