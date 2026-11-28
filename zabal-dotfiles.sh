@@ -43,7 +43,7 @@ CONFIGS=(
 )
 # Nikdy (ani uvnitř sbíraných složek):
 EXCLUDES=(
-  '*.log' '*history*' '*cache*' '*Cache*' 'database' 'state' 'sticker.sql' '*.db' '*.sqlite*'
+  '*.log' 'history' '.*history' '*_history' '*.history' 'history.*' '*cache*' '*Cache*' 'database' 'state' 'sticker.sql' '*.db' '*.sqlite*'
   '*.pid' 'socket' '*.sock' 'lyrics' 'cookies*' 'sessions'
   'qsettings' 'webengine' 'autoconfig.yml.bak' '__pycache__' '.git' '*.swp' 'tagged'
   '*.key' '*.pem' 'id_*' 'token*' '*token.json' 'rclone.conf'
