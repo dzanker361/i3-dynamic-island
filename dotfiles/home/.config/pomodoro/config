@@ -1,0 +1,14 @@
+[pomodoro]
+# Supercyklus: Práce A → Pauza A → Práce B → Pauza B → Práce C → Dlouhá pauza → opakuj
+# Celkem: 45+15+25+10+45+30 = 170 minut
+
+work_a_min     = 45
+break_a_min    = 15
+work_b_min     = 25
+break_b_min    = 10
+work_c_min     = 45
+long_break_min = 30
+
+# Zvuk
+sound_file = ~/.config/pomodoro/bell.mpga
+sound_cmd  = mpv --no-terminal --volume=80 {sound_file}

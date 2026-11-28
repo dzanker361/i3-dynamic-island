@@ -1,0 +1,6 @@
+# Předpřipravené odpovědi — jedna na řádek
+# Řádky začínající # jsou ignorovány
+Doprava mě testuje na trpělivost – dorazím za cca 20 min.
+Teď jsem v přetíženém režimu, ozvu se hned, jak se restartuju.
+Schůzku potvrzuji, těším se na setkání.
+Bohužel v daný termín nemohu, navrhněte prosím jiný čas.
