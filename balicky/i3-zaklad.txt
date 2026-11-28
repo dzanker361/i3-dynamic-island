@@ -1,0 +1,37 @@
+# Programy, které používá ~/.config/i3/config (a sxhkd). Použije se vždy;
+# úplný seznam ze starého počítače je v dotfiles/balicky-*.txt (zabal-dotfiles.sh).
+# Co není v oficiálních repozitářích, se instaluje z AUR (yay/paru).
+i3-wm
+i3lock
+xss-lock
+dunst
+libnotify
+unclutter
+rofi
+rofi-greenclip
+sxhkd
+picom
+autotiling
+autorandr
+xorg-xrandr
+xorg-xset
+xorg-setxkbmap
+xorg-xrdb
+xidlehook
+redshift
+kdeconnect
+alacritty
+zsh
+ncmpcpp
+mpd
+mpc
+galculator
+ferdium-bin
+mpv
+zathura
+zathura-pdf-mupdf
+qutebrowser
+ranger
+feh
+ttf-meslo-nerd
+noto-fonts-emoji
