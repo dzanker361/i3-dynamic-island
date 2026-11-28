@@ -1,0 +1,7 @@
+# i3 Dynamic Island – vzhled na tomto počítači
+# Umístění: ~/.config/i3-island/vzhled.conf
+# Změna platí po restartu Islandu: bash ~/.config/i3-dynamic-island/restart-live.sh
+
+# Velikost všech písem Islandu v procentech (50–150). 100 = výchozí.
+# Např. 80 pro notebook s malým rozlišením (1366×768), 100 pro MacBook/externí monitor.
+pismo = 100

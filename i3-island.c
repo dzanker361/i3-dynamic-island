@@ -1240,24 +1240,41 @@ static void grab_xevent(void){while(XPending(dpy)){XEvent e;XNextEvent(dpy,&e);
  else if(e.type==ButtonPress){for(int i=0;i<nmon;i++){if(e.xbutton.window==mon[i].bar){bar_click(&mon[i],e.xbutton.x,e.xbutton.button);break;}if(e.xbutton.window==mon[i].pop){pop_click(e.xbutton.x,e.xbutton.y,e.xbutton.button);break;}}}
  else if(e.type==KeyPress)key_event(&e.xkey);
  }}
+#ifdef HAVE_XFT
+/* 1.0.25: ~/.config/i3-island/vzhled.conf, řádek "pismo = 80" (procenta 50–150)
+ * zmenší/zvětší všechna písma Islandu na tomto počítači. Čte se při startu;
+ * bez souboru zůstává 100 %. Šířky kapslí se počítají z textu, výška panelu ne. */
+static int font_pct=100;
+static void appearance_load(void){const char *x=getenv("XDG_CONFIG_HOME"),*h=getenv("HOME");char p[512],l[256];int v;
+ if(x&&*x)snprintf(p,sizeof p,"%s/i3-island/vzhled.conf",x);else if(h&&*h)snprintf(p,sizeof p,"%s/.config/i3-island/vzhled.conf",h);else return;
+ FILE *f=fopen(p,"r");if(!f)return;
+ while(fgets(l,sizeof l,f)){char *s=l;while(*s==' '||*s=='\t')s++;if(*s=='#')continue;
+  if(sscanf(s,"pismo = %d",&v)==1){if(v>=50&&v<=150)font_pct=v;else fprintf(stderr,"i3-island: vzhled.conf: pismo musí být 50–150, používám 100\n");}}
+ fclose(f);}
+/* "Rodina:size=N" → stejná rodina s velikostí N·pismo/100. */
+static const char *fname(const char *spec){static char b[96];const char *p=strstr(spec,":size=");
+ if(!p||font_pct==100)return spec;
+ snprintf(b,sizeof b,"%.*s:size=%.1f",(int)(p-spec),spec,atof(p+6)*font_pct/100.0);return b;}
+#endif
 static void fonts_setup(void){
 #ifdef HAVE_XFT
- xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=13");
- xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=15");
- xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=18");
- xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=16");
- xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=18");
+ appearance_load();
+ xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),fname("Commit Mono:size=13"));
+ xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),fname("Commit Mono:size=15"));
+ xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),fname("Commit Mono:size=18"));
+ xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),fname("Commit Mono:size=16"));
+ xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),fname("Commit Mono:size=18"));
  for(int scale=0;scale<2;scale++)for(int k=0;k<3;k++){
-   tag_fonts[scale][k]=find_tag_font(tag_codepoints[k],scale?22:17);
+   tag_fonts[scale][k]=find_tag_font(tag_codepoints[k],(scale?22:17)*font_pct/100);
    if(!tag_fonts[scale][k])fprintf(stderr,
        "i3-island: varování: font bez ikony workspace U+%04X; zobrazím číslo\n",
        (unsigned)tag_codepoints[k]);
  }
- if(!xft_bar_small)xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),"monospace:size=16");
- if(!xft_bar_medium)xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"monospace:size=18");
- if(!xft_small)xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),"monospace:size=13");
- if(!xft_medium)xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"monospace:size=15");
- if(!xft_large)xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),"monospace:size=18");
+ if(!xft_bar_small)xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),fname("monospace:size=16"));
+ if(!xft_bar_medium)xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),fname("monospace:size=18"));
+ if(!xft_small)xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),fname("monospace:size=13"));
+ if(!xft_medium)xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),fname("monospace:size=15"));
+ if(!xft_large)xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),fname("monospace:size=18"));
  if(xft_small&&xft_medium&&xft_large&&xft_bar_small&&xft_bar_medium)return;
 #endif
  char **missing=NULL,*def=NULL;int count=0;const char *names[]={"-*-*-medium-r-normal--19-*-*-*-*-*-*-*","-*-*-medium-r-normal--16-*-*-*-*-*-*-*","fixed"};

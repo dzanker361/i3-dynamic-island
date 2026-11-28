@@ -555,13 +555,253 @@ static void google_tick(GoogleJob *g,int fd,uint64_t now) {
  }
  close(g->pipefd);g->pipefd=-1;g->pid=0;g->rxlen=g->used=0;
 }
+/* RAM ring (1.0.24): one /proc/meminfo read per sample for the ring in the
+ * right capsule. All values are kB as the kernel reports. */
+struct meminfo {long total,avail,buffers,cached,sreclaim,swaptotal,swapfree;};
+static int read_meminfo(struct meminfo *mi) {
+ FILE *f=fopen("/proc/meminfo","r");char b[256];
+ memset(mi,0,sizeof *mi);
+ if(!f)return -1;
+ while(fgets(b,sizeof b,f)) {
+  if(!strncmp(b,"MemTotal:",9))sscanf(b+9,"%ld",&mi->total);
+  else if(!strncmp(b,"MemAvailable:",13))sscanf(b+13,"%ld",&mi->avail);
+  else if(!strncmp(b,"Buffers:",8))sscanf(b+8,"%ld",&mi->buffers);
+  else if(!strncmp(b,"Cached:",7))sscanf(b+7,"%ld",&mi->cached);
+  else if(!strncmp(b,"SReclaimable:",13))sscanf(b+13,"%ld",&mi->sreclaim);
+  else if(!strncmp(b,"SwapTotal:",10))sscanf(b+10,"%ld",&mi->swaptotal);
+  else if(!strncmp(b,"SwapFree:",9))sscanf(b+9,"%ld",&mi->swapfree);
+ }
+ fclose(f);return mi->total>0?0:-1;
+}
+/* R|used%|total|avail|buff+cache|swaptotal|swapfree  (used = total - avail,
+ * the same figure as free(1)/htop, page cache is not counted as used). */
+static void ram_send(int fd,const struct meminfo *mi) {
+ char line[160];
+ int used=(int)((mi->total-mi->avail)*100/mi->total);
+ if(used<0)used=0;
+ if(used>100)used=100;
+ snprintf(line,sizeof line,"R|%d|%ld|%ld|%ld|%ld|%ld\n",used,mi->total,mi->avail,
+   mi->buffers+mi->cached+mi->sreclaim,mi->swaptotal,mi->swapfree);
+ (void)send_line(fd,line);
+}
+/* Top 5 memory users, grouped by program name (chrome = all its processes).
+ * Resident set from /proc/PID/statm; runs only while the RAM panel is open. */
+#define RAM_GROUPS 512
+static void ram_top_send(int fd) {
+ static struct {char name[20];long rss;int count;} g[RAM_GROUPS];
+ int n=0,i,k;long page=sysconf(_SC_PAGESIZE)/1024;
+ DIR *d=opendir("/proc");struct dirent *e;
+ char path[300],name[20],line[5*48+8];size_t len;
+ if(!d)return;
+ if(page<=0)page=4;
+ while((e=readdir(d))) {
+  const char *p=e->d_name;long size=0,res=0;FILE *f;
+  if(*p<'1'||*p>'9')continue;
+  for(;*p;p++)if(*p<'0'||*p>'9')break;
+  if(*p)continue;
+  snprintf(path,sizeof path,"/proc/%s/statm",e->d_name);
+  if(!(f=fopen(path,"r")))continue;
+  k=fscanf(f,"%ld %ld",&size,&res);fclose(f);
+  if(k!=2||res<=0)continue;              /* kernel threads have no RSS */
+  snprintf(path,sizeof path,"/proc/%s/comm",e->d_name);
+  if(!(f=fopen(path,"r")))continue;
+  if(!fgets(name,sizeof name,f)){fclose(f);continue;}
+  fclose(f);
+  for(len=0;name[len];len++)            /* keep the wire format unambiguous */
+   if(name[len]=='\n'){name[len]=0;break;}
+   else if(name[len]=='|'||name[len]==','||(unsigned char)name[len]<32)name[len]='_';
+  if(!name[0])continue;
+  for(i=0;i<n;i++)if(!strcmp(g[i].name,name))break;
+  if(i==n){
+   if(n==RAM_GROUPS)continue;
+   snprintf(g[n].name,sizeof g[n].name,"%s",name);g[n].rss=0;g[n].count=0;n++;
+  }
+  g[i].rss+=res*page;g[i].count++;
+ }
+ closedir(d);
+ len=(size_t)snprintf(line,sizeof line,"P");
+ for(k=0;k<5&&n>0;k++) {
+  int best=0;
+  for(i=1;i<n;i++)if(g[i].rss>g[best].rss)best=i;
+  if(g[best].rss<=0)break;
+  if(len<sizeof line)
+   len+=(size_t)snprintf(line+len,sizeof line-len,"|%ld,%d,%s",g[best].rss,g[best].count,g[best].name);
+  g[best].rss=-1;
+ }
+ if(len+1<sizeof line){line[len]='\n';line[len+1]=0;(void)send_line(fd,line);}
+}
+/* CPU ring (1.0.24): /proc/stat deltas give total and per-core load.
+ * jiffies: user nice system idle iowait irq softirq steal (guest is already
+ * counted in user/nice). idle = idle + iowait, like top/htop. */
+#define CPU_MAX 64
+struct cpustat {unsigned long long total[CPU_MAX+1],idle[CPU_MAX+1];int n,ok;};
+static int read_cpustat(struct cpustat *s) {
+ FILE *f=fopen("/proc/stat","r");char b[512];
+ memset(s,0,sizeof *s);
+ if(!f)return -1;
+ while(fgets(b,sizeof b,f)) {
+  unsigned long long v[8]={0};int idx,i;char *p;
+  if(strncmp(b,"cpu",3))break;               /* cpu lines come first */
+  if(b[3]==' ')idx=0;
+  else {idx=atoi(b+3)+1;if(idx<1||idx>CPU_MAX)continue;}
+  p=b+3;while(*p&&*p!=' ')p++;
+  if(sscanf(p,"%llu %llu %llu %llu %llu %llu %llu %llu",
+     &v[0],&v[1],&v[2],&v[3],&v[4],&v[5],&v[6],&v[7])<4)continue;
+  for(i=0;i<8;i++)s->total[idx]+=v[i];
+  s->idle[idx]=v[3]+v[4];
+  if(idx>s->n)s->n=idx;
+ }
+ fclose(f);s->ok=s->total[0]>0;return s->ok?0:-1;
+}
+static int cpu_pct(const struct cpustat *a,const struct cpustat *b,int i) {
+ unsigned long long dt,di;
+ if(b->total[i]<=a->total[i])return 0;
+ dt=b->total[i]-a->total[i];
+ di=b->idle[i]>a->idle[i]?b->idle[i]-a->idle[i]:0;
+ if(di>dt)di=dt;
+ return (int)(((dt-di)*100+dt/2)/dt);
+}
+/* Average "cpu MHz" over all cores; 0 if the kernel does not report it.
+ * Only read while the CPU panel is open (cpuinfo can be slowish). */
+static int cpu_mhz(void) {
+ FILE *f=fopen("/proc/cpuinfo","r");char b[256];double sum=0,v;int n=0;
+ if(!f)return 0;
+ while(fgets(b,sizeof b,f))
+  if(!strncmp(b,"cpu MHz",7)){char *c=strchr(b,':');if(c&&sscanf(c+1,"%lf",&v)==1){sum+=v;n++;}}
+ fclose(f);return n?(int)(sum/n+0.5):0;
+}
+/* U|total%|cores|c1,c2,...|load1,load5,load15 (x100)|MHz */
+static void cpu_send(int fd,const struct cpustat *a,const struct cpustat *b,int open) {
+ char line[CPU_MAX*4+96];size_t len;int i,n=b->n<a->n?b->n:a->n;
+ double l1=0,l5=0,l15=0;FILE *f=fopen("/proc/loadavg","r");
+ if(f){if(fscanf(f,"%lf %lf %lf",&l1,&l5,&l15)!=3)l1=l5=l15=0;fclose(f);}
+ len=(size_t)snprintf(line,sizeof line,"U|%d|%d|",cpu_pct(a,b,0),n);
+ for(i=1;i<=n&&len<sizeof line;i++)
+  len+=(size_t)snprintf(line+len,sizeof line-len,i>1?",%d":"%d",cpu_pct(a,b,i));
+ if(n==0&&len<sizeof line)len+=(size_t)snprintf(line+len,sizeof line-len,"-");
+ if(len<sizeof line)
+  len+=(size_t)snprintf(line+len,sizeof line-len,"|%d,%d,%d|%d\n",(int)(l1*100+0.5),
+    (int)(l5*100+0.5),(int)(l15*100+0.5),open?cpu_mhz():0);
+ if(len<sizeof line)(void)send_line(fd,line);
+}
+/* Top 5 CPU users by program name since the previous scan, in tenths of a
+ * percent of the WHOLE machine (same scale as the ring). Runs only while the
+ * CPU panel is open; the first scan after opening just primes the table. */
+#define CPU_PIDS 8192
+struct pidticks {int pid;unsigned long long ticks;};
+static int pidticks_cmp(const void *a,const void *b) {
+ int x=((const struct pidticks*)a)->pid,y=((const struct pidticks*)b)->pid;
+ return (x>y)-(x<y);
+}
+static void cpu_top_send(int fd,unsigned long long agg_total,int reset) {
+ static struct pidticks prev[CPU_PIDS],cur[CPU_PIDS];
+ static int nprev=0;static unsigned long long prev_total=0;
+ static struct {char name[20];unsigned long long d;int count;} g[RAM_GROUPS];
+ int ncur=0,n=0,i,k,have=!reset&&nprev>0&&prev_total>0&&agg_total>prev_total;
+ unsigned long long dtotal=have?agg_total-prev_total:0;
+ DIR *d=opendir("/proc");struct dirent *e;
+ char path[300],buf[512],name[20],line[5*48+8];size_t len;
+ if(!d)return;
+ while((e=readdir(d))) {
+  const char *p=e->d_name;char *open,*close;FILE *f;
+  unsigned long long ut=0,st=0;int pid;
+  if(*p<'1'||*p>'9')continue;
+  for(;*p;p++)if(*p<'0'||*p>'9')break;
+  if(*p)continue;
+  pid=atoi(e->d_name);
+  snprintf(path,sizeof path,"/proc/%s/stat",e->d_name);
+  if(!(f=fopen(path,"r")))continue;
+  if(!fgets(buf,sizeof buf,f)){fclose(f);continue;}
+  fclose(f);
+  /* comm may contain spaces and ')' – it ends at the LAST ')'. */
+  if(!(open=strchr(buf,'('))||!(close=strrchr(buf,')'))||close<open)continue;
+  if(sscanf(close+2,"%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu",&ut,&st)!=2)continue;
+  if(ncur<CPU_PIDS){cur[ncur].pid=pid;cur[ncur].ticks=ut+st;ncur++;}
+  if(!have)continue;
+  {
+   struct pidticks key,*hit;unsigned long long delta;
+   key.pid=pid;
+   hit=bsearch(&key,prev,(size_t)nprev,sizeof *prev,pidticks_cmp);
+   delta=hit&&ut+st>=hit->ticks?ut+st-hit->ticks:0; /* new pid: no baseline */
+   len=(size_t)(close-open-1);
+   if(len>=sizeof name)len=sizeof name-1;
+   memcpy(name,open+1,len);name[len]=0;
+   for(k=0;name[k];k++)
+    if(name[k]=='|'||name[k]==','||(unsigned char)name[k]<32)name[k]='_';
+   if(!name[0])continue;
+   for(i=0;i<n;i++)if(!strcmp(g[i].name,name))break;
+   if(i==n){
+    if(n==RAM_GROUPS)continue;
+    snprintf(g[n].name,sizeof g[n].name,"%s",name);g[n].d=0;g[n].count=0;n++;
+   }
+   g[i].d+=delta;g[i].count++;
+  }
+ }
+ closedir(d);
+ qsort(cur,(size_t)ncur,sizeof *cur,pidticks_cmp);
+ memcpy(prev,cur,(size_t)ncur*sizeof *cur);nprev=ncur;prev_total=agg_total;
+ if(!have)return;
+ len=(size_t)snprintf(line,sizeof line,"Q");
+ for(k=0;k<5&&n>0;k++) {
+  int best=0;unsigned long long pct10;
+  for(i=1;i<n;i++)if(g[i].d>g[best].d)best=i;
+  if(!g[best].d)break;
+  pct10=(g[best].d*1000+dtotal/2)/dtotal;
+  if(len<sizeof line)
+   len+=(size_t)snprintf(line+len,sizeof line-len,"|%llu,%d,%s",pct10,g[best].count,g[best].name);
+  g[best].d=0;
+ }
+ if(len+1<sizeof line){line[len]='\n';line[len+1]=0;(void)send_line(fd,line);}
+}
+/* Network ring (1.0.24): the interface of the default IPv4 route (lowest
+ * metric) and its byte counters from /proc/net/dev. */
+static int default_iface(char *dest,size_t n) {
+ FILE *f=fopen("/proc/net/route","r");char b[256],ifc[32],dst[16];
+ unsigned flags;int metric,best=-1;
+ dest[0]=0;
+ if(!f)return -1;
+ while(fgets(b,sizeof b,f))
+  if(sscanf(b,"%31s %15s %*s %x %*d %*d %d",ifc,dst,&flags,&metric)==4 &&
+     !strcmp(dst,"00000000") && (flags&1) && (best<0||metric<best)) {
+   best=metric;snprintf(dest,n,"%s",ifc);
+  }
+ fclose(f);return dest[0]?0:-1;
+}
+static int read_netdev(const char *ifc,unsigned long long *rx,unsigned long long *tx) {
+ FILE *f=fopen("/proc/net/dev","r");char b[512];size_t l=strlen(ifc);int ok=-1;
+ if(!f)return -1;
+ while(fgets(b,sizeof b,f)) {
+  char *p=b;while(*p==' ')p++;
+  if(!strncmp(p,ifc,l)&&p[l]==':'&&
+     sscanf(p+l+1,"%llu %*u %*u %*u %*u %*u %*u %*u %llu",rx,tx)==2){ok=0;break;}
+ }
+ fclose(f);return ok;
+}
+/* L|iface|rx B/s|tx B/s|rx total|tx total   (iface "-" = no default route).
+ * N| is taken by notices in this project, hence L (link). */
+static void net_send(int fd,uint64_t now) {
+ static char last[32]="";static unsigned long long prx=0,ptx=0;static uint64_t pat=0;
+ char ifc[32],line[160];unsigned long long rx=0,tx=0,rrx=0,rtx=0;
+ if(default_iface(ifc,sizeof ifc)!=0||read_netdev(ifc,&rx,&tx)!=0) {
+  last[0]=0;(void)send_line(fd,"L|-|0|0|0|0\n");return;
+ }
+ if(!strcmp(ifc,last)&&pat&&now>pat) {
+  rrx=rx>=prx?(rx-prx)*1000/(now-pat):0;   /* counter reset -> 0 */
+  rtx=tx>=ptx?(tx-ptx)*1000/(now-pat):0;
+ }
+ snprintf(last,sizeof last,"%s",ifc);prx=rx;ptx=tx;pat=now;
+ snprintf(line,sizeof line,"L|%s|%llu|%llu|%llu|%llu\n",ifc,rrx,rtx,rx,tx);
+ (void)send_line(fd,line);
+}
 int main(int argc,char **argv) {
  int fd=-1,old_updates=-1,old_group=-1;
  char line[1024],rx[512],scriptpath[PATH_MAX],google_script[PATH_MAX];size_t rxlen=0;
  uint64_t next_conn=0,next_weather=0,next_updates=0,next_battery=0,next_net=0;
   int battery_percent=-1,battery_ac=1,battery_low=0,battery_critical=0;
  uint64_t last_timer_second=UINT64_MAX,next_save=0,next_timer_refresh=0,net_began=0;
- uint64_t next_conf=0,next_daycheck=0;
+ uint64_t next_conf=0,next_daycheck=0,next_meter=0;
+ int ram_open=0,cpu_open=0,cpu_reset=1;
+ static struct cpustat cpu_prev,cpu_cur;
  int net_state=-1,net_fail=0,net_ok=0;
  char caffeine_path[PATH_MAX];
  const char *caffeine_runner=caffeine_script(argv[0],caffeine_path,sizeof caffeine_path);
@@ -595,13 +835,18 @@ int main(int argc,char **argv) {
   uint64_t now=nowms();
   if(fd<0 && now>=next_conn) {
     fd=connect_island();next_conn=now+3000;
-    if(fd>=0){rxlen=0;next_weather=0;next_battery=0;next_updates=0;last_timer_second=UINT64_MAX;sound_send(fd);caffeine_send(fd);conf_error_notice(fd);}
+    if(fd>=0){rxlen=0;next_weather=0;next_battery=0;next_updates=0;last_timer_second=UINT64_MAX;
+      next_meter=0;ram_open=cpu_open=0;cpu_reset=1;sound_send(fd);caffeine_send(fd);conf_error_notice(fd);}
   }
   if(fd>=0) {
     char buf[256];ssize_t n;
     while((n=read(fd,buf,sizeof buf))>0) {
       for(ssize_t j=0;j<n;j++) {
         if(buf[j]=='\n') {rx[rxlen]=0;if(!strncmp(rx,"C|GCAL|",7))google_input(&google,&google_month,rx,google_script,fd,now);
+          else if(!strcmp(rx,"C|RAM|OPEN")){ram_open=1;next_meter=0;}
+          else if(!strcmp(rx,"C|RAM|CLOSE"))ram_open=0;
+          else if(!strcmp(rx,"C|CPU|OPEN")){cpu_open=1;cpu_reset=1;next_meter=0;}
+          else if(!strcmp(rx,"C|CPU|CLOSE"))cpu_open=0;
           else if(!strcmp(rx,"C|CAFFEINE|TOGGLE")){
             if(caffeine.pid>0)caffeine_stop();
             else caffeine_start(fd,caffeine_runner);
@@ -654,6 +899,21 @@ int main(int argc,char **argv) {
     }
     if(battery_ac || battery_percent>25)battery_low=battery_critical=0;
     next_battery=now+60000;
+  }
+  /* NET | CPU | RAM rings (1.0.24): cheap /proc reads every 2 s on AC,
+   * every 5 s on battery; an open details panel always gets 2 s. The /proc
+   * scans for top programs run only while their panel is open. */
+  if(fd>=0 && now>=next_meter) {
+    struct meminfo mi;
+    if(read_cpustat(&cpu_cur)==0) {
+      if(cpu_prev.ok)cpu_send(fd,&cpu_prev,&cpu_cur,cpu_open);
+      if(cpu_open){cpu_top_send(fd,cpu_cur.total[0],cpu_reset);cpu_reset=0;}
+      cpu_prev=cpu_cur;
+    }
+    if(read_meminfo(&mi)==0)ram_send(fd,&mi);
+    if(ram_open)ram_top_send(fd);
+    net_send(fd,now);
+    next_meter=now+((battery_ac||ram_open||cpu_open)?2000:5000);
   }
   if(kdpy)while(XPending(kdpy)) {
     XEvent e;XNextEvent(kdpy,&e);

@@ -197,6 +197,35 @@ static int caffeine_state=0; /* 0 off, 1 on, 2 enabling/disabling */
 static int timer_mode=0,timer_phase=0;
 static unsigned long long timer_today_work=0,timer_today_break=0,timer_all_work=0,timer_all_break=0;
 static int battery_pct=-1,battery_charging=0;
+/* NET | CPU | RAM rings (1.0.24), fed by the helper every 2 s (5 s on
+ * battery). Panels 9 RAM, 10 CPU, 11 network open under the right capsule.
+ * pct<0 = no data yet (network: no default route). */
+#define METER_TOP 5
+#define CPU_MAXC 64
+#define NET_HIST 60 /* samples in the graph */
+#ifndef ISLAND_RAM_WARN
+#define ISLAND_RAM_WARN 70
+#endif
+#ifndef ISLAND_RAM_CRIT
+#define ISLAND_RAM_CRIT 85
+#endif
+#ifndef ISLAND_CPU_WARN
+#define ISLAND_CPU_WARN 60
+#endif
+#ifndef ISLAND_CPU_CRIT
+#define ISLAND_CPU_CRIT 85
+#endif
+#ifndef ISLAND_NET_MAX_MBIT
+#define ISLAND_NET_MAX_MBIT 100 /* line speed = full ring (log scale) */
+#endif
+typedef struct {unsigned long val;int count;char name[20];} MeterTop; /* RAM: kB, CPU: tenths of % */
+static int ram_pct=-1;static unsigned long ram_total=0,ram_avail=0,ram_cache=0,ram_swaptotal=0,ram_swapfree=0;
+static MeterTop ram_top[METER_TOP];static int ram_top_count=-1;
+static int cpu_pct=-1,cpu_n=0,cpu_mhz=0,cpu_load[3];static unsigned char cpu_core[CPU_MAXC];
+static MeterTop cpu_top[METER_TOP];static int cpu_top_count=-1;
+static int net_pct=-1,net_seen=0;static char net_iface[32]="";
+static unsigned long long net_rx=0,net_tx=0,net_rxtotal=0,net_txtotal=0,net_hist_rx[NET_HIST],net_hist_tx[NET_HIST];
+static int net_hist_n=0,net_hist_pos=0;
 static char weather_temp[12]="--";
 static IslandForecast forecast[3]={0};
 static int weather_code=-1, weather_stale=0;
@@ -223,6 +252,7 @@ static void open_day(void);
 typedef struct {char name[64];int x,y,w,h,height,fontpx;Window bar,pop;
   int enabled,full,mapped,work[10],active_tag,tag_x[10],tag_w[10];
   char title[NAME_LEN],wsname[40],layout[24];int layout_x,layout_w,timer_x,notes_x,notes_w,weather_x,caffeine_x,caffeine_w,clock_x,bat_x;
+  int meter_x[3],meter_w[3]; /* NET|CPU|RAM ring click targets (1.0.24) */
 } Monitor;
 static Monitor mon[MAX_MON];static int nmon=0;
 
@@ -459,6 +489,106 @@ static void battery_icon(Drawable d,int x,int y,int pct,int plugged,unsigned lon
  if(plugged){color(GREEN);XDrawLine(dpy,d,gc,x+11,y-3,x+7,y+8);XDrawLine(dpy,d,gc,x+7,y+8,x+14,y+8);}
 }
 static void draw_button(Drawable d,int x,int y,int w,int h,const char *s,unsigned long accent){roundrect(d,x,y,w,h,10,BG2);textdraw(d,x,y+7,w,s,accent,1,0);}
+/* ---- NET | CPU | RAM rings (1.0.24) ---- */
+#define TRACK 0xff504945UL
+static unsigned long ram_ink(int p){return p<0?MUTED:p<ISLAND_RAM_WARN?GREEN:p<ISLAND_RAM_CRIT?GOLD:RED;}
+static unsigned long cpu_ink(int p){return p<0?MUTED:p<ISLAND_CPU_WARN?GREEN:p<ISLAND_CPU_CRIT?GOLD:RED;}
+/* Icon-only ring: grey track, coloured arc clockwise from 12 o'clock.
+ * which: 0 NET, 1 CPU, 2 RAM; active = its panel is open (lighter track). */
+static void meter_ring(Drawable d,int x,int barh,int dia,int which,int active){
+ int pct=which==0?net_pct:which==1?cpu_pct:ram_pct,lw=panel_large(barh)?3:2,y=(barh-dia)/2;
+ unsigned long ink=which==0?BLUE:which==1?cpu_ink(pct):ram_ink(pct);
+ XSetLineAttributes(dpy,gc,lw,LineSolid,CapRound,JoinRound);
+ /* Offline network: the whole track turns red instead of grey. */
+ color(which==0&&net_seen&&pct<0?RED:active?MUTED:TRACK);
+ XDrawArc(dpy,d,gc,x,y,(unsigned)dia,(unsigned)dia,0,360*64);
+ if(pct>0){color(ink);XDrawArc(dpy,d,gc,x,y,(unsigned)dia,(unsigned)dia,90*64,-((pct>100?100:pct)*360*64/100));}
+ XSetLineAttributes(dpy,gc,0,LineSolid,CapButt,JoinMiter);
+}
+/* Text whose right edge ends at x=right (textdraw adds a 4 px inset). */
+static void rtext(Drawable d,int right,int top,const char *s,unsigned long col){int w=text_width(s,0);textdraw(d,right-w-4,top,w+8,s,col,0,0);}
+/* kB -> "1,5 GiB" / "512 MiB" with a Czech decimal comma. */
+static void size_kb(char *d,size_t n,unsigned long kb){if(kb>=1048576UL){unsigned long t=(kb*10+524288UL)/1048576UL;snprintf(d,n,"%lu,%lu GiB",t/10,t%10);}else snprintf(d,n,"%lu MiB",(kb+512)/1024);}
+/* Bytes/s, decimal units like browsers and speed tests. */
+static void net_rate(char *d,size_t n,unsigned long long b){if(b>=1000000ULL){unsigned long long t=(b+50000ULL)/100000ULL;snprintf(d,n,"%llu,%llu MB/s",t/10,t%10);}else if(b>=1000ULL)snprintf(d,n,"%llu kB/s",(b+500ULL)/1000ULL);else snprintf(d,n,"%llu B/s",b);}
+/* 256*log2(x), linear between powers of two: no libm needed for a ring. */
+static unsigned log2_256(unsigned long long x){unsigned m=0;if(x<1)return 0;while(m<63&&(x>>(m+1)))m++;return m*256+(unsigned)(((x-(1ULL<<m))*256ULL)>>m);}
+/* Log scale: idle = empty, ~10 kB/s = a quarter, ISLAND_NET_MAX_MBIT = full.
+ * Linear would leave ordinary browsing invisible next to a 100 Mbit line. */
+static int net_ring_pct(unsigned long long b){unsigned top=log2_256(1+(unsigned long long)ISLAND_NET_MAX_MBIT*125ULL);int p;if(b<200)return 0;p=top?(int)(100U*log2_256(1+b/1000)/top):0;return p<4?4:p>100?100:p;}
+static int cpu_rows(void){int n=cpu_n>0?cpu_n:4;n=(n+1)/2;return n>8?8:n;}
+/* Top-5 list shared by the RAM and CPU panels; share = faint bar width. */
+static void meter_list(Drawable d,int w,int y0,const MeterTop *t,int count,int cpu){
+ char v[40];int inner=w-36;
+ for(int i=0;i<count;i++){
+  int y=y0+i*30;unsigned long share=cpu?(unsigned long)inner*(t[i].val>1000?1000:t[i].val)/1000:t[0].val?(unsigned long)inner*t[i].val/t[0].val:0;
+  if(share>=14)roundrect(d,18,y,(int)share,26,6,BG2);
+  textdraw(d,22,y+1,inner-120,t[i].name,INK,0,0);
+  if(t[i].count>1){snprintf(v,sizeof v,"×%d",t[i].count);int nw=text_width(t[i].name,0);if(nw<inner-170)textdraw(d,22+nw+6,y+1,60,v,MUTED,0,0);}
+  if(cpu)snprintf(v,sizeof v,"%lu,%lu %%",t[i].val/10,t[i].val%10);else size_kb(v,sizeof v,t[i].val);
+  rtext(d,w-24,y+1,v,INK);
+ }
+}
+static void meter_header(Drawable d,int w,const char *title,const char *value,unsigned long col,int pct){
+ textdraw(d,18,16,w-36,title,INK,0,1);if(value)rtext(d,w-18,20,value,col);
+ if(pct>=0){roundrect(d,18,62,w-36,8,4,TRACK);int f=(w-36)*pct/100;if(f<8)f=8;roundrect(d,18,62,f,8,4,col);}
+}
+static void render_ram_panel(Drawable d,int w){
+ static const char *keys[]={"Využito","Dostupné","Cache a buffery","Swap"};char v[64],a[24],b[24];
+ if(ram_pct<0||!ram_total){meter_header(d,w,"Paměť RAM",NULL,MUTED,-1);textdraw(d,18,80,w-36,"Čekám na data z helperu…",MUTED,0,0);return;}
+ snprintf(v,sizeof v,"%d %%",ram_pct);meter_header(d,w,"Paměť RAM",v,ram_ink(ram_pct),ram_pct);
+ for(int i=0;i<4;i++){int y=80+i*28;
+  if(i==0){size_kb(a,sizeof a,ram_total-ram_avail);size_kb(b,sizeof b,ram_total);snprintf(v,sizeof v,"%s z %s",a,b);}
+  else if(i==1)size_kb(v,sizeof v,ram_avail);else if(i==2)size_kb(v,sizeof v,ram_cache);
+  else if(!ram_swaptotal)snprintf(v,sizeof v,"vypnutý");
+  else{size_kb(a,sizeof a,ram_swaptotal-(ram_swapfree<ram_swaptotal?ram_swapfree:ram_swaptotal));size_kb(b,sizeof b,ram_swaptotal);snprintf(v,sizeof v,"%s z %s",a,b);}
+  textdraw(d,18,y,w-160,keys[i],MUTED,0,0);rtext(d,w-18,y,v,INK);}
+ fill(d,18,196,w-36,1,TRACK);textdraw(d,18,204,w-36,"Nejvíc paměti",MUTED,0,0);rtext(d,w-18,204,"podle programu",MUTED);
+ if(ram_top_count<0)textdraw(d,18,236,w-36,"Načítám procesy…",MUTED,0,0);
+ meter_list(d,w,234,ram_top,ram_top_count,0);
+}
+static void render_cpu_panel(Drawable d,int w){
+ char v[64];int rows=cpu_rows(),colw=(w-48)/2,y,sep;
+ if(cpu_pct<0){meter_header(d,w,"Procesor",NULL,MUTED,-1);textdraw(d,18,80,w-36,"Čekám na data z helperu…",MUTED,0,0);return;}
+ snprintf(v,sizeof v,"%d %%",cpu_pct);meter_header(d,w,"Procesor",v,cpu_ink(cpu_pct),cpu_pct);
+ /* Per-core rows in two columns; a dim bar behind each shows its load. */
+ int shown=cpu_n<rows*2?cpu_n:rows*2;
+ for(int i=0;i<shown;i++){int x=18+(i%2)*(colw+12),pc=cpu_core[i];y=80+(i/2)*28;
+  if(colw*pc/100>=8)roundrect(d,x,y,colw*pc/100,26,6,pc>=ISLAND_CPU_CRIT?0xff5c2a26UL:pc>=ISLAND_CPU_WARN?0xff554820UL:BG2);
+  snprintf(v,sizeof v,"Jádro %d",i+1);textdraw(d,x+2,y+1,colw-60,v,MUTED,0,0);
+  snprintf(v,sizeof v,"%d %%",pc);rtext(d,x+colw-6,y+1,v,cpu_ink(pc));}
+ y=80+rows*28;
+ snprintf(v,sizeof v,"%d,%02d  %d,%02d  %d,%02d",cpu_load[0]/100,cpu_load[0]%100,cpu_load[1]/100,cpu_load[1]%100,cpu_load[2]/100,cpu_load[2]%100);
+ textdraw(d,18,y,w-200,"Zátěž 1/5/15 min",MUTED,0,0);rtext(d,w-18,y,v,INK);y+=28;
+ if(cpu_mhz>0){int t=(cpu_mhz+50)/100;snprintf(v,sizeof v,"%d,%d GHz",t/10,t%10);}else snprintf(v,sizeof v,"–");
+ textdraw(d,18,y,w-160,"Frekvence (průměr)",MUTED,0,0);rtext(d,w-18,y,v,INK);
+ sep=y+38;fill(d,18,sep,w-36,1,TRACK);textdraw(d,18,sep+8,w-36,"Nejvíc CPU",MUTED,0,0);rtext(d,w-18,sep+8,"podle programu",MUTED);
+ if(cpu_top_count<0)textdraw(d,18,sep+40,w-36,"Měřím procesy…",MUTED,0,0);
+ else if(cpu_top_count==0)textdraw(d,18,sep+40,w-36,"Procesor odpočívá",MUTED,0,0);
+ meter_list(d,w,sep+38,cpu_top,cpu_top_count,1);
+}
+static void render_net_panel(Drawable d,int w){
+ static const char *keys[]={"↓ Stahování","↑ Odesílání","Staženo od připojení","Odesláno od připojení","Měřítko grafu"};
+ char v[64],r[32];int inner=w-36,gy=60,gh=80,mid=gy+gh/2;unsigned long long peak=64000ULL;
+ textdraw(d,18,16,w-36,"Síť",INK,0,1);
+ if(!net_seen){textdraw(d,18,80,w-36,"Čekám na data z helperu…",MUTED,0,0);return;}
+ if(net_pct<0){rtext(d,w-18,20,"bez připojení",RED);textdraw(d,18,72,w-36,"Žádná výchozí trasa (route).",MUTED,0,0);textdraw(d,18,100,w-36,"Kabel, Wi-Fi nebo NetworkManager?",MUTED,0,0);return;}
+ rtext(d,w-18,20,net_iface,MUTED);
+ /* Mirrored history: download grows up, upload down; newest on the right. */
+ for(int i=0;i<net_hist_n;i++){int k=(net_hist_pos-net_hist_n+i+NET_HIST)%NET_HIST;if(net_hist_rx[k]>peak)peak=net_hist_rx[k];if(net_hist_tx[k]>peak)peak=net_hist_tx[k];}
+ roundrect(d,18,gy,inner,gh,8,BG2);
+ for(int i=0;i<net_hist_n;i++){int k=(net_hist_pos-net_hist_n+i+NET_HIST)%NET_HIST,slot=NET_HIST-net_hist_n+i;
+  int x0=22+(inner-8)*slot/NET_HIST,x1=22+(inner-8)*(slot+1)/NET_HIST,bw=x1-x0-1<1?1:x1-x0-1;
+  int hd=(int)((unsigned long long)(gh/2-4)*net_hist_rx[k]/peak),hu=(int)((unsigned long long)(gh/2-4)*net_hist_tx[k]/peak);
+  if(hd>0)fill(d,x0,mid-hd,bw,hd,BLUE);
+  if(hu>0)fill(d,x0,mid+1,bw,hu,GOLD);}
+ fill(d,22,mid,inner-8,1,TRACK);
+ for(int i=0;i<5;i++){int y=152+i*28;unsigned long col=i==0?BLUE:i==1?GOLD:INK;
+  if(i==0)net_rate(v,sizeof v,net_rx);else if(i==1)net_rate(v,sizeof v,net_tx);
+  else if(i==2)size_kb(v,sizeof v,(unsigned long)(net_rxtotal/1024ULL));else if(i==3)size_kb(v,sizeof v,(unsigned long)(net_txtotal/1024ULL));
+  else{net_rate(r,sizeof r,peak);snprintf(v,sizeof v,"max %s",r);col=MUTED;}
+  textdraw(d,18,y,w-170,keys[i],MUTED,0,0);rtext(d,w-18,y,v,col);}
+}
 static unsigned long parse_color(const char *str,unsigned long fallback){unsigned int r,g,b;if(str[0]=='#'&&strlen(str)==7&&sscanf(str+1,"%02x%02x%02x",&r,&g,&b)==3)return 0xff000000UL|(r<<16)|(g<<8)|b;return fallback;}
 static void date_text(char *d,size_t dc,char *t,size_t tc){
  time_t now=time(NULL);struct tm a;
@@ -643,7 +773,9 @@ static void render_bars_only(int only){
   int pctw=text_width(v,0),datew=text_width(date,0),timew=text_width(clockstr,0);
   int sep_gap=large?16:13,sep_h=large?24:19;
   const int icon_w=25,icon_gap=8;
-  int rightw=2*pad+icon_w+icon_gap+pctw+datew+timew+4*sep_gap+2;
+  /* NET | CPU | RAM rings + a separator come first in this capsule (1.0.24). */
+  int ring_d=large?18:15,ring_gap=large?11:9,rings_w=3*ring_d+2*ring_gap;
+  int rightw=2*pad+rings_w+icon_w+icon_gap+pctw+datew+timew+6*sep_gap+3;
   int rightx=m->w-rightw-4;
   if(rightx<leftw+50)rightx=leftw+50;
   roundrect(pix,rightx,0,rightw,h,capsule_radius(h),use_argb?PILL_GLASS:BG);
@@ -653,6 +785,16 @@ static void render_bars_only(int only){
 #ifdef HAVE_XFT
  if(active_xft(0))ty=(h-active_xft(0)->height)/2-1;
 #endif
+  for(int k=0;k<3;k++){
+   int rx=p+k*(ring_d+ring_gap);
+   /* Click targets touch each other: half of the gap on either side. */
+   m->meter_x[k]=k?rx-ring_gap/2:rightx;
+   m->meter_w[k]=(k<2?rx+ring_d+(ring_gap+1)/2:rx+ring_d+sep_gap/2)-m->meter_x[k];
+   meter_ring(pix,rx,h,ring_d,k,i==chosen_mon&&panel==11-k);
+  }
+  p+=rings_w+sep_gap;
+  fill(pix,p,(h-sep_h)/2,1,sep_h,0xff504945UL);p+=1+sep_gap;
+  int clock_from=p-sep_gap/2;
   battery_icon(pix,p,(h-13)/2,battery_pct,battery_charging,batc);
   p+=icon_w+icon_gap;
   textdraw(pix,p-4,ty,pctw+6,v,batc,0,0);p+=pctw+sep_gap;
@@ -660,7 +802,7 @@ static void render_bars_only(int only){
   textdraw(pix,p-4,ty,datew+6,date,MUTED,0,0);p+=datew+sep_gap;
   fill(pix,p,(h-sep_h)/2,1,sep_h,0xff504945UL);p+=1+sep_gap;
   textdraw(pix,p-4,ty,timew+6,clockstr,INK,0,0);
-  m->clock_x=rightx;m->bat_x=rightx+pad;
+  m->clock_x=clock_from;m->bat_x=clock_from+sep_gap/2;
   /* The dynamic middle pill scales each interactive slot along with text. */
   char title[NAME_LEN];
   if(i==chosen_mon&&timer_state>0){
@@ -719,7 +861,7 @@ static void render_bars_only(int only){
 }
 static void render_bars(void){render_bars_only(-1);}
 static int popup_w(Monitor *m){return panel_large(m->height)?510:440;}
-static int popup_h(int p){return p==1?408:p==2?242:p==3?315:p==4?350:p==5?218:p==6?445:p==7?415:p==8?115:160;}
+static int popup_h(int p){return p==1?408:p==2?242:p==3?315:p==4?350:p==5?218:p==6?445:p==7?415:p==8?115:p==9?392:p==10?342+cpu_rows()*28:p==11?332:160;}
 static void render_popup(void){if(!panel||chosen_mon<0||chosen_mon>=nmon)return;Monitor *m=&mon[chosen_mon];if(!m->pop)return;int w=popup_w(m),h=popup_h(panel);Pixmap pix=XCreatePixmap(dpy,m->pop,(unsigned)w,(unsigned)h,(unsigned)depth);
 #ifdef HAVE_XFT
  draw_scale=panel_large(m->height);bar_drawing=0;xdraw=XftDrawCreate(dpy,pix,visual,cmap);
@@ -812,15 +954,27 @@ static void render_popup(void){if(!panel||chosen_mon<0||chosen_mon>=nmon)return;
  else{int show=ncals-scroll;if(show>6)show=6;for(int i=0;i<show;i++){int k=i+scroll,y=79+i*43;roundrect(pix,18,y,w-36,37,6,BG2);char s[190];snprintf(s,sizeof s,"%s  %s",cals[k].checked?"[x]":"[ ]",cals[k].name);textdraw(pix,26,y+7,w-52,s,cals[k].checked?INK:MUTED,0,0);fill(pix,21,y+6,3,22,parse_color(cals[k].color,BLUE));}if(ncals>6)textdraw(pix,18,347,w-36,"Další kalendáře: kolečko",MUTED,1,0);}
  draw_button(pix,18,375,w-36,34,"Uložit a zpět",GOLD);
  }else if(panel==8){textdraw(pix,18,18,w-36,notice,INK,1,0);draw_button(pix,18,69,w-36,32,"Zavřít",MUTED);}
+ else if(panel==9)render_ram_panel(pix,w);
+ else if(panel==10)render_cpu_panel(pix,w);
+ else if(panel==11)render_net_panel(pix,w);
  XCopyArea(dpy,pix,m->pop,gc,0,0,(unsigned)w,(unsigned)h,0,0);
 #ifdef HAVE_XFT
  if(xdraw){XftDrawDestroy(xdraw);xdraw=NULL;}
 #endif
  XFreePixmap(dpy,pix);XFlush(dpy);
 }
-static void close_panel(void){if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}panel=0;scroll=0;}
-static void open_panel(int p){if(nmon<1)return;if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}
- panel=p;scroll=0;Monitor *m=&mon[chosen_mon];int w=popup_w(m),h=popup_h(p);m->pop=create_window(m->x+(m->w-w)/2,m->y+m->height,w,h,0);XRaiseWindow(dpy,m->pop);
+/* The helper scans /proc for top programs only while that panel is open. */
+static void meter_switch(int from,int to){
+ if(from==9&&to!=9)helper_command("C|RAM|CLOSE");
+ if(from==10&&to!=10)helper_command("C|CPU|CLOSE");
+ if(to==9&&from!=9){ram_top_count=-1;helper_command("C|RAM|OPEN");}
+ if(to==10&&from!=10){cpu_top_count=-1;helper_command("C|CPU|OPEN");}
+}
+static void close_panel(void){meter_switch(panel,0);if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}panel=0;scroll=0;}
+static void open_panel(int p){if(nmon<1)return;meter_switch(panel,p);if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}
+ panel=p;scroll=0;Monitor *m=&mon[chosen_mon];int w=popup_w(m),h=popup_h(p);
+ /* RAM/CPU/network details hang under the right capsule, the rest centred. */
+ m->pop=create_window(p>=9&&p<=11?m->x+m->w-w-4:m->x+(m->w-w)/2,m->y+m->height,w,h,0);XRaiseWindow(dpy,m->pop);
  if(p==5){input_minutes[0]=0;XSetInputFocus(dpy,m->pop,RevertToPointerRoot,CurrentTime);XGrabKeyboard(dpy,m->pop,True,GrabModeAsync,GrabModeAsync,CurrentTime);}render_popup();}
 static void start_calendar(void){time_t t=time(NULL);struct tm tm;localtime_r(&t,&tm);month_delta=0;selected_day=tm.tm_mday;google_month_request();open_panel(1);}
 static void open_day(void){if(selected_day<1)return;choose_day(selected_day);nev=0;google_status=1;char cmd[80];snprintf(cmd,sizeof cmd,"C|GCAL|DAY|%s",google_date);helper_command(cmd);open_panel(6);}
@@ -858,6 +1012,7 @@ static int popup_family(int p){
  if(p==1||p==6||p==7)return 1; /* month / day / calendars */
  if(p==2)return 2;             /* forecast */
  if(p==3||p==4||p==5)return 3; /* timer / running / custom */
+ if(p>=9&&p<=11)return p-5;   /* RAM 4 / CPU 5 / network 6 */
  return 0;
 }
 static void bar_click(Monitor *m,int x,int button){
@@ -885,6 +1040,11 @@ static void bar_click(Monitor *m,int x,int button){
   if(panel)close_panel();
   char cmd[80];snprintf(cmd,sizeof cmd,"workspace number %d",j);
   ipc_command(cmd);return;
+ }
+ for(int k=0;k<3;k++)if(m->meter_w[k]&&x>=m->meter_x[k]&&x<m->meter_x[k]+m->meter_w[k]){
+  int p=11-k; /* NET 11, CPU 10, RAM 9 */
+  if(opened_family==popup_family(p))close_panel();else open_panel(p);
+  render_bars();return;
  }
  if(x>=m->clock_x){if(opened_family==1)close_panel();else start_calendar();return;}
  if(x>=m->notes_x&&x<m->notes_x+m->notes_w){
@@ -930,6 +1090,51 @@ static void protocol_line(const char *src){char copy[8192];snprintf(copy,sizeof 
    return;
  }
  if(!strncmp(copy,"S|",2)){sound_on=atoi(copy+2)!=0;if(panel==3)render_popup();return;}
+ /* Rings (1.0.24): repaint the bar only when a ring moved by a whole
+  * percent; an open details panel repaints on every sample. */
+ if(!strncmp(copy,"R|",2)){ /* R|used%|total|avail|cache|swaptotal|swapfree (kB) */
+  int pc;unsigned long t,a,c,st,sf;
+  if(sscanf(copy+2,"%d|%lu|%lu|%lu|%lu|%lu",&pc,&t,&a,&c,&st,&sf)!=6||pc<0||pc>100||!t)return;
+  int old=ram_pct;ram_pct=pc;ram_total=t;ram_avail=a<t?a:t;ram_cache=c;ram_swaptotal=st;ram_swapfree=sf;
+  if(pc!=old)render_bars();
+  if(panel==9)render_popup();
+  return;
+ }
+ if(!strncmp(copy,"U|",2)){ /* U|total%|cores|c1,c2,...|l1,l5,l15 (x100)|MHz */
+  char *save,*f[6];int k=0;for(char *q=strtok_r(copy,"|",&save);q&&k<6;q=strtok_r(NULL,"|",&save))f[k++]=q;
+  if(k<6)return;
+  int pc=atoi(f[1]);
+  if(pc<0||pc>100)return;
+  int old=cpu_pct,n=0;cpu_pct=pc;char *cs;
+  for(char *q=strtok_r(f[3],",",&cs);q&&n<CPU_MAXC;q=strtok_r(NULL,",",&cs))if(*q!='-'){int v=atoi(q);cpu_core[n++]=(unsigned char)(v<0?0:v>100?100:v);}
+  cpu_n=n;if(sscanf(f[4],"%d,%d,%d",&cpu_load[0],&cpu_load[1],&cpu_load[2])!=3)cpu_load[0]=cpu_load[1]=cpu_load[2]=0;
+  cpu_mhz=atoi(f[5]);if(cpu_mhz<0)cpu_mhz=0;
+  if(pc!=old)render_bars();
+  if(panel==10)render_popup();
+  return;
+ }
+ if(!strncmp(copy,"P|",2)||!strncmp(copy,"Q|",2)||!strcmp(copy,"Q")){ /* P|kB,count,name|...  Q|pct10,count,name|... */
+  int cpu=copy[0]=='Q',n=0;MeterTop *t=cpu?cpu_top:ram_top;char *save,*q=strtok_r(copy,"|",&save);
+  while(n<METER_TOP&&(q=strtok_r(NULL,"|",&save))){unsigned long v;int c,used=0;
+   if(sscanf(q,"%lu,%d,%n",&v,&c,&used)!=2||!used||!q[used])continue;
+   t[n].val=cpu&&v>1000?1000:v;t[n].count=c;safe_copy(t[n].name,sizeof t[n].name,q+used);n++;}
+  if(cpu)cpu_top_count=n;
+  else ram_top_count=n;
+  if(panel==(cpu?10:9))render_popup();
+  return;
+ }
+ if(!strncmp(copy,"L|",2)){ /* L|iface|rx B/s|tx B/s|rx total|tx total ("-" = offline) */
+  char ifc[32];unsigned long long rx,tx,rt,tt;int old=net_pct;
+  if(sscanf(copy+2,"%31[^|]|%llu|%llu|%llu|%llu",ifc,&rx,&tx,&rt,&tt)!=5)return;
+  net_seen=1;
+  if(!strcmp(ifc,"-")){net_iface[0]=0;net_rx=net_tx=0;net_pct=-1;}
+  else{safe_copy(net_iface,sizeof net_iface,ifc);net_rx=rx;net_tx=tx;net_rxtotal=rt;net_txtotal=tt;net_pct=net_ring_pct(rx>tx?rx:tx);}
+  net_hist_rx[net_hist_pos]=net_rx;net_hist_tx[net_hist_pos]=net_tx;net_hist_pos=(net_hist_pos+1)%NET_HIST;
+  if(net_hist_n<NET_HIST)net_hist_n++;
+  if(net_pct!=old)render_bars();
+  if(panel==11)render_popup();
+  return;
+ }
  if(!strncmp(copy,"B|",2)){int b,p;if(sscanf(copy+2,"%d|%d",&b,&p)==2){battery_pct=b;battery_charging=p;render_bars();}return;}
  /* An explicit export result must not be suppressed by an open popup. */
  if(!strncmp(copy,"E|",2)){if(caffeine_state==1)return;safe_copy(notice,sizeof notice,copy+2);notice_until=time(NULL)+6;open_panel(8);return;}

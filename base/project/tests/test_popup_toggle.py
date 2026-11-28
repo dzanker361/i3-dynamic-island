@@ -18,7 +18,7 @@ class PopupToggleTests(unittest.TestCase):
 #include <stdlib.h>
 #include "island-ui-model.h"
 #define CHECK(q) do {if(!(q)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#q);return 1;}}while(0)
-typedef struct {int tag_w[10],tag_x[10],clock_x,timer_x,notes_x,notes_w,weather_x,caffeine_x,caffeine_w,layout_x,layout_w,active_tag;char layout[24];} Monitor;
+typedef struct {int tag_w[10],tag_x[10],clock_x,timer_x,notes_x,notes_w,weather_x,caffeine_x,caffeine_w,layout_x,layout_w,active_tag,meter_x[3],meter_w[3];char layout[24];} Monitor;
 static Monitor mon[2];
 static int panel=0, chosen_mon=0, timer_state=0, caffeine_state=0, closes=0;
 static char last_command[120];
@@ -60,7 +60,18 @@ static void launch_quick_notes(Monitor *m){(void)m;launched++;}'''
  bar_click(&mon[1],810,3);CHECK(panel==0); // ignore non-layout right click
  bar_click(&mon[1],210,1);CHECK(panel==0&&!strcmp(last_command,"layout toggle splith splitv stacking"));
  bar_click(&mon[1],210,3);CHECK(panel==0&&!strcmp(last_command,"layout toggle split"));
- puts("OK 19 popup-toggle behavior assertions");
+ /* 1.0.24: NET | CPU | RAM rings left of the battery, each toggles its panel. */
+ chosen_mon=0;panel=0;
+ for(int i=0;i<2;i++)for(int k=0;k<3;k++){mon[i].meter_x[k]=740+k*20;mon[i].meter_w[k]=20;}
+ bar_click(&mon[0],745,1);CHECK(panel==11); // network
+ bar_click(&mon[0],745,1);CHECK(panel==0);
+ bar_click(&mon[0],765,1);CHECK(panel==10); // CPU
+ bar_click(&mon[0],785,1);CHECK(panel==9);  // RAM replaces CPU
+ bar_click(&mon[0],785,1);CHECK(panel==0);
+ bar_click(&mon[0],810,1);CHECK(panel==1);  // battery/date/time still = calendar
+ bar_click(&mon[0],765,1);CHECK(panel==10);
+ bar_click(&mon[0],810,1);CHECK(panel==1);
+ puts("OK 27 popup-toggle behavior assertions");
  return 0;
 }'''
         with tempfile.TemporaryDirectory() as tmp:
@@ -73,7 +84,7 @@ static void launch_quick_notes(Monitor *m){(void)m;launched++;}'''
             self.assertEqual(r.returncode,0,r.stderr)
             result = subprocess.run([str(executable)], capture_output=True,
                                     text=True, check=True)
-            self.assertIn('OK 19', result.stdout)
+            self.assertIn('OK 27', result.stdout)
 
 
 if __name__ == '__main__':

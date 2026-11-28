@@ -37,7 +37,8 @@ trap 'rm -rf -- "$STAGE"' EXIT
 TREE="$STAGE/tree"
 mkdir -p "$TREE"
 # Package files except release scaffolding.
-(cd "$SRC" && tar --exclude=./base --exclude=./konflikty --exclude='./__pycache__' \
+# .git/.github: instalace přímo z klonu repozitáře (git clone) – jeho historie do projektu nepatří.
+(cd "$SRC" && tar --exclude=./.git --exclude=./.github --exclude=./base --exclude=./konflikty --exclude='./__pycache__' \
    --exclude='./tests/__pycache__' -cf - .) | (cd "$TREE" && tar -xf -)
 chmod -R u+w "$TREE"
 
@@ -72,7 +73,7 @@ if [[ -d "$PROJ/.git" ]]; then
     pbase="$SRC/base/project/$f"; [[ -f "$pbase" ]] || pbase="$SRC/$f"
     merge_one "$f" "$PROJ/$f" "$pbase" "$SRC/$f" "$TREE/$f.merged" && \
       mv -f -- "$TREE/$f.merged" "$TREE/$f"
-  done < <(cd "$SRC" && find . -type f ! -path './base/*' ! -path './konflikty/*' ! -name '*.pyc' | sed 's|^\./||')
+  done < <(cd "$SRC" && find . -type f ! -path './.git/*' ! -path './.github/*' ! -path './base/*' ! -path './konflikty/*' ! -name '*.pyc' | sed 's|^\./||')
 fi
 # 2. Nainstalované skripty, které můžeš upravovat přímo.
 merge_one google-calendar.py "$LIB/google-calendar.py" "$SRC/base/google-calendar.py" \
@@ -121,7 +122,7 @@ fi
 
 # 5. Nastavení (existující soubory se nepřepisují).
 mkdir -p "$CONFDIR"
-for conf in timer kalendar; do
+for conf in timer kalendar vzhled; do
   install -m644 "$TREE/$conf.conf.example" "$CONFDIR/$conf.conf.example"
   if [[ ! -f "$CONFDIR/$conf.conf" ]]; then
     install -m644 "$TREE/$conf.conf.example" "$CONFDIR/$conf.conf"
