@@ -21,6 +21,8 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <dirent.h>
+#include <linux/netlink.h>
+#include <linux/rtnetlink.h>
 #include <X11/Xlib.h>
 #include <X11/XKBlib.h>
 
@@ -89,6 +91,7 @@ static const char *timer_filepath(void) {
  return path;
 }
 #include "island-worktimer.h"
+#include "island-conf.h"
 static int sound_enabled=1;
 static pid_t sound_pid=0;
 static const char *sound_settings_path(void) {
@@ -223,13 +226,38 @@ static void caffeine_tick(int fd) {
 /* timer.conf is watched by mtime/size/inode; edits apply without a restart. */
 typedef struct {int exists;long long mtime_s,mtime_ns,size,ino;} ConfStamp;
 static ConfStamp conf_stamp={-1,0,0,0,0};
-static int conf_changed(const char *path){
+static int conf_changed_at(const char *path,ConfStamp *stamp){
  struct stat st;ConfStamp now={0,0,0,0,0};
  if(*path&&stat(path,&st)==0){now.exists=1;now.mtime_s=(long long)st.st_mtim.tv_sec;
   now.mtime_ns=(long long)st.st_mtim.tv_nsec;now.size=(long long)st.st_size;now.ino=(long long)st.st_ino;}
- if(now.exists==conf_stamp.exists&&now.mtime_s==conf_stamp.mtime_s&&now.mtime_ns==conf_stamp.mtime_ns&&
-    now.size==conf_stamp.size&&now.ino==conf_stamp.ino)return 0;
- conf_stamp=now;return 1;
+ if(now.exists==stamp->exists&&now.mtime_s==stamp->mtime_s&&now.mtime_ns==stamp->mtime_ns&&
+    now.size==stamp->size&&now.ino==stamp->ino)return 0;
+ *stamp=now;return 1;
+}
+static int conf_changed(const char *path){return conf_changed_at(path,&conf_stamp);}
+/* island.conf (1.0.25): which modules are shown. i3-island parses the same
+ * file itself (island-conf.h); the helper only needs to know which data
+ * sources to run, tells the UI to re-read it and reports mistakes. */
+static IslandConf hconf;
+static ConfStamp island_stamp={-1,0,0,0,0};
+static int island_conf_exists=0;
+static void island_conf_notice(int fd,int announce){
+ char msg[220];
+ if(hconf.errors){
+  /* Short enough for the notice line: first problem + how many more. */
+  if(hconf.errors==1)snprintf(msg,sizeof msg,"island.conf: %s",hconf.first);
+  else snprintf(msg,sizeof msg,"island.conf: %s, +%d další",hconf.first,hconf.errors-1);
+  notify(fd,1,8,msg);
+ } else if(announce&&island_conf_exists)notify(fd,0,3,"Rozložení ostrůvku načteno");
+}
+/* Returns 1 when the file changed since the last call. */
+static int island_conf_reload(int fd,int announce){
+ char path[PATH_MAX];island_conf_path(path,sizeof path);
+ if(!conf_changed_at(path,&island_stamp))return 0;
+ island_conf_defaults(&hconf,70,85,60,85,100);
+ island_conf_exists=island_conf_load(&hconf,path);
+ if(fd>=0){(void)send_line(fd,"K|RELOAD\n");island_conf_notice(fd,announce);}
+ return 1;
 }
 static void conf_describe(char *dst,size_t cap){
  int w=(int)(wtc.work_ms/60000),b=(int)(wtc.break_ms/60000),l=(int)(wtc.last_break_ms/60000);
@@ -793,9 +821,94 @@ static void net_send(int fd,uint64_t now) {
  snprintf(line,sizeof line,"L|%s|%llu|%llu|%llu|%llu\n",ifc,rrx,rtx,rx,tx);
  (void)send_line(fd,line);
 }
+/* ---- 1.0.26: spouštěč (Alt+Space) -------------------------------------------
+ * i3-island sends the query, the helper searches its own index and answers
+ * with the visible rows only. The UI never scans directories or runs programs. */
+#define IL_APPNAME "i3-island"
+#define IL_PLATFORM 2
+#include "island-launcher.h"
+/* A whole result block in one buffer: one send, never half a line. */
+typedef struct {char buf[65536];size_t len;} LauncherBlock;
+static void launcher_out(void *ctx,const char *line) {
+ LauncherBlock *b=ctx;size_t n=strlen(line);
+ if(b->len+n<sizeof b->buf){memcpy(b->buf+b->len,line,n);b->len+=n;}
+}
+static void send_block(int fd,const char *data,size_t len) {
+ uint64_t until=nowms()+150;
+ while(fd>=0&&len) {
+  ssize_t n=send(fd,data,len,MSG_DONTWAIT|MSG_NOSIGNAL);
+  if(n>0){data+=n;len-=(size_t)n;continue;}
+  if(n<0&&errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)return;
+  if(nowms()>=until)return;
+  {struct pollfd w={fd,POLLOUT,0};(void)poll(&w,1,50);}
+ }
+}
+static void launcher_reply(int fd) {
+ static LauncherBlock b;
+ b.len=0;il_send(il_seq,launcher_out,&b);send_block(fd,b.buf,b.len);
+}
+static void launcher_config(void) {
+ /* the client search lives in the dwm-island libexec dir on both machines */
+ char script[PATH_MAX];const char *home=getenv("HOME"),*env=getenv("I3_ISLAND_CLIENT_SEARCH");
+ if(env&&*env)snprintf(script,sizeof script,"%s",env);
+ else snprintf(script,sizeof script,"%s/.local/libexec/dwm-island/island-client-search.py",home?home:"");
+ il_configure(hconf.terminal,hconf.clients,hconf.clients_current,script);
+ il_configure_web(hconf.browser,hconf.player);
+}
+/* C|L|... lines. Fields are '|' separated; the query is the rest. */
+static void launcher_command(int fd,char *rx) {
+ long long wall=(long long)time(NULL);
+ char *f=rx+4;
+ if(!strncmp(f,"OPEN|",5)){launcher_config();il_open(atoi(f+5),wall);il_windows_begin();}
+ else if(!strncmp(f,"WIN|",4)) {
+   char *v[5];int k=0;char *p=f+4;
+   for(v[k++]=p;k<5&&(p=strchr(p,'|'));){*p++=0;v[k++]=p;}
+   if(k==5)il_window_add(v[0],atoi(v[1]),v[2],v[3],v[4]);
+ }
+ else if(!strcmp(f,"WEND"))il_windows_end();
+ else if(!strncmp(f,"Q|",2)) {
+   int seq=0,mode=0,used=0;
+   if(sscanf(f+2,"%d|%d|%n",&seq,&mode,&used)>=2&&used&&mode>=0&&mode<IL_MODES) {
+     il_seq=seq;il_search(mode,f+2+used,wall);launcher_reply(fd);
+   }
+ }
+ else if(!strncmp(f,"RUN|",4)) {
+   int seq=-1,idx=-1,alt=0;char msg[200];const char *err;
+   if(sscanf(f+4,"%d|%d|%d",&seq,&idx,&alt)==3&&seq==il_seq) {
+     il_focus_req[0]=0;
+     err=il_run(idx,alt,wall,msg,sizeof msg);
+     if(err)notify(fd,strncmp(err,"Zkop",4)!=0,4,err);
+     if(il_focus_req[0]){char b[96];int l=snprintf(b,sizeof b,"A|FOCUS|%s\n",il_focus_req);
+      if(l>0&&l<(int)sizeof b)send_block(fd,b,(size_t)l);
+      il_focus_req[0]=0;}
+   }
+ }
+ else if(!strncmp(f,"HIT|",4)) {
+   int seq=-1,idx=-1;
+   if(sscanf(f+4,"%d|%d",&seq,&idx)==2&&seq==il_seq)il_hit(idx,wall);
+ }
+ else if(!strncmp(f,"YT|",3)){launcher_config();il_yt_start(f+3);} /* search runs in the background */
+ else if(!strcmp(f,"CLOSE"))il_close();
+}
+/* ---- 1.0.26: internet check after network changes, not every 30 s -------- */
+static int netlink_open(void) {
+ int fd=socket(AF_NETLINK,SOCK_RAW|SOCK_CLOEXEC|SOCK_NONBLOCK,NETLINK_ROUTE);
+ struct sockaddr_nl a;
+ if(fd<0)return -1;
+ memset(&a,0,sizeof a);a.nl_family=AF_NETLINK;
+ a.nl_groups=RTMGRP_LINK|RTMGRP_IPV4_IFADDR|RTMGRP_IPV4_ROUTE|RTMGRP_IPV6_IFADDR;
+ if(bind(fd,(struct sockaddr*)&a,sizeof a)<0){close(fd);return -1;}
+ return fd;
+}
+static int netlink_read(int fd) {
+ char buf[8192];int any=0;
+ while(read(fd,buf,sizeof buf)>0)any=1;
+ return any;
+}
+
 int main(int argc,char **argv) {
  int fd=-1,old_updates=-1,old_group=-1;
- char line[1024],rx[512],scriptpath[PATH_MAX],google_script[PATH_MAX];size_t rxlen=0;
+ char line[1024],rx[2048],scriptpath[PATH_MAX],google_script[PATH_MAX];size_t rxlen=0;
  uint64_t next_conn=0,next_weather=0,next_updates=0,next_battery=0,next_net=0;
   int battery_percent=-1,battery_ac=1,battery_low=0,battery_critical=0;
  uint64_t last_timer_second=UINT64_MAX,next_save=0,next_timer_refresh=0,net_began=0;
@@ -806,6 +919,8 @@ int main(int argc,char **argv) {
  char caffeine_path[PATH_MAX];
  const char *caffeine_runner=caffeine_script(argv[0],caffeine_path,sizeof caffeine_path);
  pid_t net_pid=0;Worker weather={.pid=0,.fd=-1},updates={.pid=0,.fd=-1};
+ int nlfd=netlink_open();uint64_t net_kick=0,spin_at=0;int spins=0;
+ uint64_t prewarm=nowms()+10000; /* launcher index ready before the first Alt+Space */
  GoogleJob google={.pid=0,.pipefd=-1},google_month={.pid=0,.pipefd=-1};
  Display *kdpy=NULL;int xi_opcode=0,xkb_evt=0,xkb_err=0;
  int xkb_major=XkbMajorVersion,xkb_minor=XkbMinorVersion;
@@ -821,7 +936,7 @@ int main(int argc,char **argv) {
  }
  (void)argc;
  signal(SIGINT,stop);signal(SIGTERM,stop);signal(SIGPIPE,SIG_IGN);
- sound_load();(void)conf_reload(-1,0);
+ sound_load();(void)conf_reload(-1,0);(void)island_conf_reload(-1,0);
  char wtboot[64];read_boot_id(wtboot,sizeof wtboot);wt_load(nowms(),wtboot,suspend_offset());
  kdpy=XOpenDisplay(NULL);
  if(kdpy) {
@@ -836,13 +951,15 @@ int main(int argc,char **argv) {
   if(fd<0 && now>=next_conn) {
     fd=connect_island();next_conn=now+3000;
     if(fd>=0){rxlen=0;next_weather=0;next_battery=0;next_updates=0;last_timer_second=UINT64_MAX;
-      next_meter=0;ram_open=cpu_open=0;cpu_reset=1;sound_send(fd);caffeine_send(fd);conf_error_notice(fd);}
+      next_meter=0;ram_open=cpu_open=0;cpu_reset=1;sound_send(fd);caffeine_send(fd);conf_error_notice(fd);
+      (void)send_line(fd,"K|RELOAD\n");island_conf_notice(fd,0);}
   }
   if(fd>=0) {
     char buf[256];ssize_t n;
     while((n=read(fd,buf,sizeof buf))>0) {
       for(ssize_t j=0;j<n;j++) {
-        if(buf[j]=='\n') {rx[rxlen]=0;if(!strncmp(rx,"C|GCAL|",7))google_input(&google,&google_month,rx,google_script,fd,now);
+        if(buf[j]=='\n'&&rxlen>=4&&!strncmp(rx,"C|L|",4)){rx[rxlen]=0;launcher_command(fd,rx);rxlen=0;}
+        else if(buf[j]=='\n') {rx[rxlen]=0;if(!strncmp(rx,"C|GCAL|",7))google_input(&google,&google_month,rx,google_script,fd,now);
           else if(!strcmp(rx,"C|RAM|OPEN")){ram_open=1;next_meter=0;}
           else if(!strcmp(rx,"C|RAM|CLOSE"))ram_open=0;
           else if(!strcmp(rx,"C|CPU|OPEN")){cpu_open=1;cpu_reset=1;next_meter=0;}
@@ -867,16 +984,18 @@ int main(int argc,char **argv) {
   int mode_before=wt.active;
   int transition=wt_tick(now,realtime_ms());
   if(transition){
-    char msg[180];
-    if(transition==2)snprintf(msg,sizeof msg,"Vlastní časovač dokončen");
-    else snprintf(msg,sizeof msg,"%s: %s (%d min)",wt_name(mode_before),
-       wt_is_break(wt.mode[mode_before].phase)?"Plánovaná přestávka":"Práce",
-       (int)(wt_phase_length(wt.mode[mode_before].phase)/60000));
-    notify(fd,0,5,msg);sound_play();wt_save();last_timer_second=UINT64_MAX;
+    /* 2.0: the end of a timer is just the sound, the capsule stays small */
+    (void)mode_before;
+    sound_play();wt_save();last_timer_second=UINT64_MAX;
   }
   /* Edited timer.conf applies within 5 s; a new work day resets paused cycles. */
   if(now>=next_conf){
     if(conf_reload(fd,1)){wt_save();last_timer_second=UINT64_MAX;}
+    {
+      int had_weather=island_conf_has(&hconf,IM_WEATHER);
+      if(island_conf_reload(fd,1)&&!had_weather&&island_conf_has(&hconf,IM_WEATHER))
+        next_weather=0; /* weather just switched on: fetch now */
+    }
     next_conf=now+5000;
   }
   if(now>=next_daycheck){
@@ -905,14 +1024,16 @@ int main(int argc,char **argv) {
    * scans for top programs run only while their panel is open. */
   if(fd>=0 && now>=next_meter) {
     struct meminfo mi;
-    if(read_cpustat(&cpu_cur)==0) {
+    /* Only the rings island.conf shows are sampled. */
+    if(island_conf_has(&hconf,IM_CPU) && read_cpustat(&cpu_cur)==0) {
       if(cpu_prev.ok)cpu_send(fd,&cpu_prev,&cpu_cur,cpu_open);
       if(cpu_open){cpu_top_send(fd,cpu_cur.total[0],cpu_reset);cpu_reset=0;}
       cpu_prev=cpu_cur;
     }
-    if(read_meminfo(&mi)==0)ram_send(fd,&mi);
+    else cpu_prev.ok=0; /* re-enabled later: start from a fresh sample */
+    if(island_conf_has(&hconf,IM_RAM) && read_meminfo(&mi)==0)ram_send(fd,&mi);
     if(ram_open)ram_top_send(fd);
-    net_send(fd,now);
+    if(island_conf_has(&hconf,IM_NET))net_send(fd,now);
     next_meter=now+((battery_ac||ram_open||cpu_open)?2000:5000);
   }
   if(kdpy)while(XPending(kdpy)) {
@@ -926,13 +1047,18 @@ int main(int argc,char **argv) {
       old_group=group;
     }
   }
-  if(fd>=0 && now>=next_weather) {worker_start(&weather,0,script,now);next_weather=now+(battery_ac?1800000:3600000);}
+  if(fd>=0 && now>=next_weather && island_conf_has(&hconf,IM_WEATHER)) {worker_start(&weather,0,script,now);next_weather=now+(battery_ac?1800000:3600000);}
   if(fd>=0 && battery_ac && now>=next_updates) {worker_start(&updates,1,NULL,now);next_updates=now+3600000;}
   worker_finish(&weather,fd,&old_updates,now);
   worker_finish(&updates,fd,&old_updates,now);
   google_tick(&google,fd,now);
   google_tick(&google_month,fd,now);
-  if(now>=next_net && net_pid==0) {net_pid=start_net_probe();net_began=now;next_net=now+(battery_ac?30000:90000);}
+  if(prewarm&&now>=prewarm){prewarm=0;launcher_config();il_open(0,(long long)time(NULL));}
+  /* 1.0.26: a network change (netlink) re-checks 2 s later; online, the
+   * plain re-check is every 2 min (5 min on battery) instead of 30/90 s. */
+  if(net_kick&&now>=net_kick&&net_pid==0){next_net=now;net_kick=0;}
+  if(now>=next_net && net_pid==0) {net_pid=start_net_probe();net_began=now;
+    next_net=now+(net_state==1&&nlfd>=0?(battery_ac?120000:300000):(battery_ac?30000:90000));}
   if(net_pid>0) {
     int status=0;pid_t end=waitpid(net_pid,&status,WNOHANG);
     if(end==0 && now-net_began>16000) {kill(net_pid,SIGKILL);waitpid(net_pid,&status,0);end=net_pid;status=1;}
@@ -955,9 +1081,60 @@ int main(int argc,char **argv) {
     int status=0;pid_t ended=waitpid(sound_pid,&status,WNOHANG);
     if(ended==sound_pid || (ended<0 && errno==ECHILD))sound_pid=0;
   }
-  struct timespec sl={.tv_sec=0,.tv_nsec=200000000};nanosleep(&sl,NULL);
+  /* 1.0.26: sleep in poll() until the next deadline or until something
+   * arrives (island, X keyboard, a worker pipe, netlink), instead of waking
+   * every 200 ms. */
+  {
+   struct pollfd pf[12];int np=0,iyt=-1,inl=-1,idir=-1;
+   uint64_t wake=now+5000;int timeout;
+#define WAKE(t) do{uint64_t w_=(t);if(w_<wake)wake=w_;}while(0)
+   if(fd<0)WAKE(next_conn);
+   WAKE(next_conf);WAKE(next_daycheck);if(prewarm)WAKE(prewarm);WAKE(next_battery);
+   if(fd>=0){
+     WAKE(next_timer_refresh);WAKE(next_meter);
+     if(island_conf_has(&hconf,IM_WEATHER))WAKE(next_weather);
+     if(battery_ac)WAKE(next_updates);
+   }
+   if(wt.running){uint64_t left=wt.mode[wt.active].left;WAKE(now+(left%1000?left%1000:1000));WAKE(next_save);}
+   if(net_pid==0)WAKE(next_net);
+   if(net_kick)WAKE(net_kick);
+   /* children without a pipe (or with a closed one) are reaped by polling */
+   if(net_pid>0||sound_pid>0||weather.pid>0||updates.pid>0||google.pid>0||google_month.pid>0)WAKE(now+250);
+   if(fd>=0)pf[np++]=(struct pollfd){fd,POLLIN,0};
+   if(kdpy)pf[np++]=(struct pollfd){ConnectionNumber(kdpy),POLLIN,0};
+   if(weather.pid>0&&weather.fd>=0)pf[np++]=(struct pollfd){weather.fd,POLLIN,0};
+   if(updates.pid>0&&updates.fd>=0)pf[np++]=(struct pollfd){updates.fd,POLLIN,0};
+   if(google.pid>0&&google.pipefd>=0)pf[np++]=(struct pollfd){google.pipefd,POLLIN,0};
+   if(google_month.pid>0&&google_month.pipefd>=0)pf[np++]=(struct pollfd){google_month.pipefd,POLLIN,0};
+   if(caffeine.readfd>=0)pf[np++]=(struct pollfd){caffeine.readfd,POLLIN,0};
+   if(nlfd>=0){inl=np;pf[np++]=(struct pollfd){nlfd,POLLIN,0};}
+   if(il_dirs_fd>=0){idir=np;pf[np++]=(struct pollfd){il_dirs_fd,POLLIN,0};}
+   if(il_yt_fd>=0){iyt=np;pf[np++]=(struct pollfd){il_yt_fd,POLLIN,0};}
+#undef WAKE
+   timeout=wake<=now?0:(int)(wake-now);
+   /* a pipe that keeps reporting HUP before its child exits must not spin */
+   if(spins>50)timeout=timeout<20?20:timeout;
+   if(kdpy)XFlush(kdpy);
+   (void)poll(pf,(nfds_t)np,timeout);
+   {
+    uint64_t after=nowms();
+    if(after-now<2){if(!spin_at||after-spin_at>1000){spin_at=after;spins=0;}spins++;}
+    else spins=0;
+    if(inl>=0&&(pf[inl].revents&POLLIN)&&netlink_read(nlfd)&&!net_kick)net_kick=after+2000;
+    if(idir>=0&&(pf[idir].revents&(POLLIN|POLLHUP|POLLERR))&&il_dirs_poll()&&il_active()&&fd>=0&&
+       (il_last_mode==IL_MODE_CLIENTS||il_last_mode==IL_MODE_ALL)){
+      /* the client folders just finished loading: refresh the open list */
+      il_search(il_last_mode,il_last_query,(long long)time(NULL));launcher_reply(fd);
+    }
+    /* YouTube results arrived: show them if the query still asks for them */
+    if(iyt>=0&&(pf[iyt].revents&(POLLIN|POLLHUP|POLLERR))&&il_yt_poll()&&il_yt_query_active()&&fd>=0){
+      il_search(il_last_mode,il_last_query,(long long)time(NULL));launcher_reply(fd);
+    }
+   }
+  }
  }
  caffeine_stop();
+ if(nlfd>=0)close(nlfd);
  if(caffeine.readfd>=0)close(caffeine.readfd);
  if(fd>=0)close(fd);
  if(weather.pid>0)kill(weather.pid,SIGTERM);

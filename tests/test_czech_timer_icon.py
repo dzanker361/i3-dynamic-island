@@ -38,10 +38,11 @@ int main(void){
     def test_timer_uses_vector_stopwatch_and_keeps_existing_hitbox(self):
         source=(ROOT/'i3-island.c').read_text()
         self.assertIn('static void stopwatch_icon(',source)
-        self.assertIn('stopwatch_icon(pix,m->timer_x+',source)
-        self.assertIn('m->timer_x=inner+layout_slot',source)
+        # 1.0.25: the stopwatch is centred in its slot wherever island.conf
+        # puts it; the click target is the slot plus half of each gap.
+        self.assertIn('stopwatch_icon(pix,x+(timer_slot-stopwatch_d)/2',source)
         self.assertIn('timer_slot=bar_px(18)',source)
-        self.assertIn('x>=m->timer_x-7&&x<m->notes_x',source)
+        self.assertIn('case IM_TIMER:\n  if(opened_family==3)close_panel();',source)
         self.assertNotIn('clock_icon(',source)
         self.assertNotIn('strftime(d,dc,"%a',source)
         self.assertIn('island_czech_day_date(&a,d,dc);',source)

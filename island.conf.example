@@ -1,0 +1,63 @@
+# ~/.config/i3-island/island.conf – co ostrůvek ukazuje a kde (i3 Island 1.0.27)
+#
+# Po uložení se změna projeví do 5 s, bez kompilace a bez restartu.
+# Chyby (překlep, modul dvakrát…) se přeskočí a ukážou jako upozornění.
+#
+# Moduly: tags layout timer notes title weather caffeine
+#         net cpu ram battery date time
+#   |  = tenký oddělovač
+#   Pořadí na řádku = pořadí zleva doprava. Co tu není, nezobrazí se
+#   (a helper pro to nesbírá data: počasí, CPU, RAM, síť).
+#   title (název okna) jde jen do center – vyplňuje volné místo.
+#     Bez title se odpočet časovače ukáže hned vedle stopek.
+#   Prázdný řádek (např. "left =") schová celou kapsli.
+#   Chybějící řádek = výchozí obsah té kapsle.
+#   Panel modulu (kalendář, počasí, časovač, RAM…) se otevře pod kapslí,
+#   ve které modul je. Baterie, datum i čas otevírají kalendář.
+
+
+left   = tags
+center = layout timer notes title weather caffeine
+right  = net cpu ram | battery | date | time
+
+# Barvy kroužků: zelená, od warn žlutá, od crit červená (v %).
+# skryvani = 0 | 1   1 = island se schovává a vyjede u horního okraje (1.9)
+# skryt_klavesa = alt+space   přepíná připnutý / schovávaný (- = žádná)
+skryvani = 0
+skryt_klavesa = alt+space
+
+[ram]
+warn = 70
+crit = 85
+
+[cpu]
+warn = 60
+crit = 85
+
+# Rychlost tvého připojení v Mbit/s = plný síťový kroužek (log. stupnice).
+[net]
+max_mbit = 100
+
+# Spouštěč (Super+F, 1.0.27): programy, okna, klientské složky, soubory,
+# kalkulačka (=), příkaz (>), časovač (t 25); y YouTube, t Twitch, m mrkaj.me,
+# k klientské složky. Řádky jsou výchozí hodnoty.
+[launcher]
+terminal = alacritty            # pro Terminal=true aplikace a Shift+Enter
+clients  = ~/Dokumenty/_OVB     # kořen klientských složek (prázdné = vypnuto)
+current  = __Aktuálně           # podsložka, která se řadí první
+key      = super+f              # zkratka spouštěče
+clients_key =                   # např. super+shift+e = rovnou režim Klienti
+browser  =                      # prázdné = zen-browser, firefox… (jinak xdg-open)
+player   =                      # Shift+Enter u videa: mpv-history, jinak mpv
+
+# Vzhled ploch (1.9). Hodnota: znak z Nerd Fontu, tecka nebo blob.
+# aktivni/ostatni platí pro všechny, řádek s číslem jen pro tu plochu:
+#   3 = <když je zobrazená> <když není>   (jedna hodnota = pro oba stavy)
+# Smaž # u řádků, které chceš změnit; barvy jako #rrggbb.
+[tagy]
+# aktivni = 󰮯
+# ostatni = tecka
+# barva_aktivni = #fe8019
+# barva_ostatni = #7c6f64
+# 1 = 󰈹 tecka
+# 2 = blob

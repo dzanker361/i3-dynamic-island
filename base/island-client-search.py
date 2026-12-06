@@ -712,7 +712,22 @@ def main():
     parser.add_argument('--x', type=int, default=100)
     parser.add_argument('--y', type=int, default=45)
     parser.add_argument('--width', type=int, default=660)
+    # Spouštěč ostrůvku (Alt+Space) hledá místní složky sám a sem posílá jen
+    # otevření; --drive/--query otevře toto okno rovnou na Disku Google.
+    parser.add_argument('--open', metavar='SLOZKA')
+    parser.add_argument('--drive', action='store_true')
+    parser.add_argument('--query', default='')
     args = parser.parse_args()
+    if args.open:
+        try:
+            open_directory(Path(args.open))
+            return 0
+        except Exception as err:
+            if shutil.which('notify-send'):
+                subprocess.run(['notify-send', 'Klientské složky', str(err)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=5, check=False)
+            return 1
     lock_path = runtime_dir() / 'picker.lock'
     lock = lock_path.open('a+')
     try:
@@ -1228,6 +1243,13 @@ def main():
             app.lift()
         app.after(100, keep_above)
 
+    if args.drive:
+        scope.set(2)
+    if args.query:
+        query.set(args.query)       # trace -> refresh()
+        entry.icursor('end')
+    elif args.drive:
+        refresh()
     show()
     keep_above()
     def activate_keyboard(attempt=0):

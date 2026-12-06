@@ -8,6 +8,9 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
+#ifdef HAVE_XSHAPE
+#include <X11/extensions/shape.h>
+#endif
 #include <json-c/json.h>
 #ifdef HAVE_XFT
 #include <X11/Xft/Xft.h>
@@ -20,13 +23,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
+#include <math.h>
 #include <unistd.h>
 #include <poll.h>
 #include "island-ui-model.h"
 #include "i3-notes-target.h"
 #include "island-czech-date.h"
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -218,6 +224,16 @@ static int battery_pct=-1,battery_charging=0;
 #ifndef ISLAND_NET_MAX_MBIT
 #define ISLAND_NET_MAX_MBIT 100 /* line speed = full ring (log scale) */
 #endif
+#include "island-conf.h"
+#define IL_UI_ONLY
+#include "island-launcher.h"
+/* island.conf (1.0.25): modules per capsule + thresholds. The defines above
+ * are the defaults when the file or a key is missing. */
+static IslandConf conf;static int conf_ready=0;
+static void l_grab_keys(void);
+static void island_conf_read(void){char path[4096];conf_ready=1;
+ island_conf_defaults(&conf,ISLAND_RAM_WARN,ISLAND_RAM_CRIT,ISLAND_CPU_WARN,ISLAND_CPU_CRIT,ISLAND_NET_MAX_MBIT);
+ island_conf_path(path,sizeof path);island_conf_load(&conf,path);l_grab_keys();}
 typedef struct {unsigned long val;int count;char name[20];} MeterTop; /* RAM: kB, CPU: tenths of % */
 static int ram_pct=-1;static unsigned long ram_total=0,ram_avail=0,ram_cache=0,ram_swaptotal=0,ram_swapfree=0;
 static MeterTop ram_top[METER_TOP];static int ram_top_count=-1;
@@ -245,16 +261,32 @@ static char marker_month[8]="";
 static unsigned long marker_loaded=0; /* now_ms() of the last month result; dots older than 5 min are reloaded */
 static int use_argb=0;
 static int preview_mode=0, reserve_mode=0, debug_mode=0;
+/* 1.9: auto-hide: overlay_bar = the bars are override-redirect windows
+ * without a reserved row (they come and go over the windows) */
+static int overlay_bar=0,ah_conf_seen=-1;
 static unsigned long last_stack_raise=0;
 static void close_panel(void);
 static void open_day(void);
 
 typedef struct {char name[64];int x,y,w,h,height,fontpx;Window bar,pop;
   int enabled,full,mapped,work[10],active_tag,tag_x[10],tag_w[10];
-  char title[NAME_LEN],wsname[40],layout[24];int layout_x,layout_w,timer_x,notes_x,notes_w,weather_x,caffeine_x,caffeine_w,clock_x,bat_x;
-  int meter_x[3],meter_w[3]; /* NET|CPU|RAM ring click targets (1.0.24) */
+  char title[NAME_LEN],wsname[40],layout[24];
+  /* 1.0.25: capsules and module click targets follow island.conf. */
+  int cap_x[ISLAND_CAPS],cap_w[ISLAND_CAPS];
+  short item_x[ISLAND_CAPS][ISLAND_CAP_ITEMS],item_w[ISLAND_CAPS][ISLAND_CAP_ITEMS];
+  /* 1.1: one capsule. lay/nlay = what each capsule shows right now (clicks
+   * use it), expand = pointer over the capsule, mw_* = width glide. */
+  unsigned char lay[ISLAND_CAPS][ISLAND_CAP_ITEMS];int nlay[ISLAND_CAPS];
+  int expand,urgent,mw_cur,mw_from,mw_to;unsigned long mw_t0;
+  /* 1.9: auto-hide – shown over the windows for now, leave/attention times */
+  int peek;unsigned long peek_leave,peek_until;int urg_seen,tag_seen;
+  /* 1.10: corner clock while auto-hidden (own small window, always on top) */
+  Window clk;int clk_x,clk_w,clk_h;
+  /* 1.2.1: dial needle (degrees x10): drawn, start and target of a turn */
+  int dial_cur,dial_from,dial_to;unsigned long dial_t0;
 } Monitor;
 static Monitor mon[MAX_MON];static int nmon=0;
+static void bar_input_shape(Monitor *m);static void update_state(void);static void close_panel(void);
 
 static void on_signal(int s){(void)s;running=0;}
 static unsigned long now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long)t.tv_sec*1000+t.tv_nsec/1000000;}
@@ -272,7 +304,8 @@ static void put32(unsigned char *p,uint32_t v){for(int i=0;i<4;i++)p[i]=(unsigne
 static int recv_all(int fd,void *out,size_t n){char *p=out;while(n){ssize_t r=recv(fd,p,n,MSG_WAITALL);if(r<0&&errno==EINTR)continue;if(r<=0)return -1;p+=r;n-=r;}return 0;}
 static int ipc_packet(int fd,uint32_t type,const char *text){unsigned char head[14];size_t n=strlen(text?text:"");if(n>100000)return -1;memcpy(head,"i3-ipc",6);put32(head+6,(uint32_t)n);put32(head+10,type);return write_all(fd,head,14)||(n?write_all(fd,text,n):0);}
 static json_object *ipc_receive(int fd,uint32_t *type){unsigned char head[14];if(recv_all(fd,head,14)||memcmp(head,"i3-ipc",6))return NULL;uint32_t len=little(head+6);*type=little(head+10);if(len>4000000)return NULL;char *buf=malloc(len+1);if(!buf)return NULL;if(recv_all(fd,buf,len)){free(buf);return NULL;}buf[len]=0;json_object *obj=json_tokener_parse(buf);free(buf);return obj;}
-static int ipc_connect(void){char path[256]={0};const char *env=getenv("I3SOCK");if(env&&*env)safe_copy(path,sizeof path,env);else {FILE *p=popen("i3 --get-socketpath 2>/dev/null","r");if(p){(void)fgets(path,sizeof path,p);pclose(p);path[strcspn(path,"\r\n")]=0;}}
+static int ipc_connect(void){char path[256]={0};static char cached[256]; /* 1.0.26: "i3 --get-socketpath" only once */
+ const char *env=getenv("I3SOCK");if(env&&*env)safe_copy(path,sizeof path,env);else if(cached[0])safe_copy(path,sizeof path,cached);else {FILE *p=popen("i3 --get-socketpath 2>/dev/null","r");if(p){(void)fgets(path,sizeof path,p);pclose(p);path[strcspn(path,"\r\n")]=0;safe_copy(cached,sizeof cached,path);}}
  if(!*path)return -1;
  int fd=socket(AF_UNIX,SOCK_STREAM,0);if(fd<0)return -1;struct sockaddr_un addr={.sun_family=AF_UNIX};if(strlen(path)>=sizeof addr.sun_path){close(fd);return -1;}strcpy(addr.sun_path,path);if(connect(fd,(struct sockaddr*)&addr,sizeof addr)){close(fd);return -1;}return fd;}
 static json_object *ipc_query(uint32_t kind,const char *arg){int fd=ipc_connect();if(fd<0)return NULL;if(ipc_packet(fd,kind,arg?arg:"")){close(fd);return NULL;}uint32_t ty=0;json_object *o=ipc_receive(fd,&ty);close(fd);if(ty!=kind){if(o)json_object_put(o);return NULL;}return o;}
@@ -368,7 +401,7 @@ static int ipc_change_layout(const char *requested){
  return ipc_command_checked(cmd);
 }
 static int helper_send(const char *s){if(helper<0)return -1;return write_all(helper,s,strlen(s));}
-static void helper_command(const char *cmd){char b[256];snprintf(b,sizeof b,"%s\n",cmd);helper_send(b);}
+static void helper_command(const char *cmd){char b[1024];snprintf(b,sizeof b,"%s\n",cmd);helper_send(b);}
 static void google_month_request(void){int y,m;month_of(month_delta,&y,&m);char cmd[100],key[12];snprintf(key,sizeof key,"%04d-%02d",y,m);if(!strcmp(marker_month,key)&&marker_state==2&&now_ms()-marker_loaded<300000UL)return;snprintf(marker_month,sizeof marker_month,"%.7s",key);marker_bits=0;marker_state=1;snprintf(cmd,sizeof cmd,"C|GCAL|MONTH|%s",key);helper_command(cmd);}
 static void choose_day(int day){int y,m;month_of(month_delta,&y,&m);snprintf(google_date,sizeof google_date,"%04d-%02d-%02d",y,m,day);}
 
@@ -491,8 +524,8 @@ static void battery_icon(Drawable d,int x,int y,int pct,int plugged,unsigned lon
 static void draw_button(Drawable d,int x,int y,int w,int h,const char *s,unsigned long accent){roundrect(d,x,y,w,h,10,BG2);textdraw(d,x,y+7,w,s,accent,1,0);}
 /* ---- NET | CPU | RAM rings (1.0.24) ---- */
 #define TRACK 0xff504945UL
-static unsigned long ram_ink(int p){return p<0?MUTED:p<ISLAND_RAM_WARN?GREEN:p<ISLAND_RAM_CRIT?GOLD:RED;}
-static unsigned long cpu_ink(int p){return p<0?MUTED:p<ISLAND_CPU_WARN?GREEN:p<ISLAND_CPU_CRIT?GOLD:RED;}
+static unsigned long ram_ink(int p){return p<0?MUTED:p<conf.ram_warn?GREEN:p<conf.ram_crit?GOLD:RED;}
+static unsigned long cpu_ink(int p){return p<0?MUTED:p<conf.cpu_warn?GREEN:p<conf.cpu_crit?GOLD:RED;}
 /* Icon-only ring: grey track, coloured arc clockwise from 12 o'clock.
  * which: 0 NET, 1 CPU, 2 RAM; active = its panel is open (lighter track). */
 static void meter_ring(Drawable d,int x,int barh,int dia,int which,int active){
@@ -513,9 +546,9 @@ static void size_kb(char *d,size_t n,unsigned long kb){if(kb>=1048576UL){unsigne
 static void net_rate(char *d,size_t n,unsigned long long b){if(b>=1000000ULL){unsigned long long t=(b+50000ULL)/100000ULL;snprintf(d,n,"%llu,%llu MB/s",t/10,t%10);}else if(b>=1000ULL)snprintf(d,n,"%llu kB/s",(b+500ULL)/1000ULL);else snprintf(d,n,"%llu B/s",b);}
 /* 256*log2(x), linear between powers of two: no libm needed for a ring. */
 static unsigned log2_256(unsigned long long x){unsigned m=0;if(x<1)return 0;while(m<63&&(x>>(m+1)))m++;return m*256+(unsigned)(((x-(1ULL<<m))*256ULL)>>m);}
-/* Log scale: idle = empty, ~10 kB/s = a quarter, ISLAND_NET_MAX_MBIT = full.
+/* Log scale: idle = empty, ~10 kB/s = a quarter, [net] max_mbit = full.
  * Linear would leave ordinary browsing invisible next to a 100 Mbit line. */
-static int net_ring_pct(unsigned long long b){unsigned top=log2_256(1+(unsigned long long)ISLAND_NET_MAX_MBIT*125ULL);int p;if(b<200)return 0;p=top?(int)(100U*log2_256(1+b/1000)/top):0;return p<4?4:p>100?100:p;}
+static int net_ring_pct(unsigned long long b){unsigned top=log2_256(1+(unsigned long long)conf.net_max_mbit*125ULL);int p;if(b<200)return 0;p=top?(int)(100U*log2_256(1+b/1000)/top):0;return p<4?4:p>100?100:p;}
 static int cpu_rows(void){int n=cpu_n>0?cpu_n:4;n=(n+1)/2;return n>8?8:n;}
 /* Top-5 list shared by the RAM and CPU panels; share = faint bar width. */
 static void meter_list(Drawable d,int w,int y0,const MeterTop *t,int count,int cpu){
@@ -554,7 +587,7 @@ static void render_cpu_panel(Drawable d,int w){
  /* Per-core rows in two columns; a dim bar behind each shows its load. */
  int shown=cpu_n<rows*2?cpu_n:rows*2;
  for(int i=0;i<shown;i++){int x=18+(i%2)*(colw+12),pc=cpu_core[i];y=80+(i/2)*28;
-  if(colw*pc/100>=8)roundrect(d,x,y,colw*pc/100,26,6,pc>=ISLAND_CPU_CRIT?0xff5c2a26UL:pc>=ISLAND_CPU_WARN?0xff554820UL:BG2);
+  if(colw*pc/100>=8)roundrect(d,x,y,colw*pc/100,26,6,pc>=conf.cpu_crit?0xff5c2a26UL:pc>=conf.cpu_warn?0xff554820UL:BG2);
   snprintf(v,sizeof v,"Jádro %d",i+1);textdraw(d,x+2,y+1,colw-60,v,MUTED,0,0);
   snprintf(v,sizeof v,"%d %%",pc);rtext(d,x+colw-6,y+1,v,cpu_ink(pc));}
  y=80+rows*28;
@@ -598,7 +631,7 @@ static void date_text(char *d,size_t dc,char *t,size_t tc){
  island_czech_day_date(&a,d,dc);
  strftime(t,tc,"%H:%M",&a);
 }
-static void destroy_monitor(Monitor *m){if(m->pop){XDestroyWindow(dpy,m->pop);m->pop=0;}if(m->bar){XDestroyWindow(dpy,m->bar);m->bar=0;}}
+static void destroy_monitor(Monitor *m){if(m->clk){XDestroyWindow(dpy,m->clk);m->clk=0;}if(m->pop){XDestroyWindow(dpy,m->pop);m->pop=0;}if(m->bar){XDestroyWindow(dpy,m->bar);m->bar=0;}}
 static void set_atom(Window win,const char *name,const char *value){Atom a=XInternAtom(dpy,name,False),v=XInternAtom(dpy,value,False);XChangeProperty(dpy,win,a,XA_ATOM,32,PropModeReplace,(unsigned char*)&v,1);}
 /* EWMH partial strut: reserve only the monitor's portion of the top edge.
  * In i3 the DOCK window itself provides the work-area reservation; these
@@ -613,7 +646,7 @@ static void reserve_top(Window win,int x,int y,int w,int h){
  a=XInternAtom(dpy,"_NET_WM_STRUT_PARTIAL",False);
  XChangeProperty(dpy,win,a,XA_CARDINAL,32,PropModeReplace,(unsigned char*)partial,12);
 }
-static Window create_window(int x,int y,int w,int h,int dock){XSetWindowAttributes attr={0};attr.colormap=cmap;attr.border_pixel=0;attr.background_pixel=0;attr.event_mask=ExposureMask|ButtonPressMask|KeyPressMask|StructureNotifyMask|VisibilityChangeMask;attr.override_redirect=(!dock || (preview_mode && !reserve_mode))?True:False;
+static Window create_window(int x,int y,int w,int h,int dock){XSetWindowAttributes attr={0};attr.colormap=cmap;attr.border_pixel=0;attr.background_pixel=0;attr.event_mask=ExposureMask|ButtonPressMask|KeyPressMask|StructureNotifyMask|VisibilityChangeMask|(dock?PointerMotionMask|LeaveWindowMask:0);attr.override_redirect=(!dock || overlay_bar || (preview_mode && !reserve_mode))?True:False;
  Window win=XCreateWindow(dpy,root,x,y,(unsigned)w,(unsigned)h,0,depth,InputOutput,visual,CWColormap|CWBorderPixel|CWBackPixel|CWEventMask|CWOverrideRedirect,&attr);
  /* Exact Picom targeting without affecting other docks or app windows. */
  XClassHint hint={.res_name=dock?"i3-island":"i3-island-popup",.res_class="I3Island"};
@@ -622,12 +655,12 @@ static Window create_window(int x,int y,int w,int h,int dock){XSetWindowAttribut
   /* Prevent the dock from stealing the focused i3 client used by layout IPC. */
   XWMHints wmh={0};wmh.flags=InputHint;wmh.input=False;XSetWMHints(dpy,win,&wmh);
 
-  if(!preview_mode||reserve_mode){
+  if((!preview_mode||reserve_mode)&&!overlay_bar){
    set_atom(win,"_NET_WM_WINDOW_TYPE","_NET_WM_WINDOW_TYPE_DOCK");
    reserve_top(win,x,y,w,h);
   }
   XStoreName(dpy,win,preview_mode?"i3-island preview":"i3-island dock");
- }else XStoreName(dpy,win,"i3-island popup");XMapRaised(dpy,win);return win;}
+ }else XStoreName(dpy,win,"i3-island popup");if(!(dock&&overlay_bar))XMapRaised(dpy,win);return win;}
 static int findmon(const char *name){for(int i=0;i<nmon;i++)if(!strcmp(mon[i].name,name))return i;return -1;}
 static void refresh_outputs(void){
  json_object *list=ipc_query(3,NULL);
@@ -665,7 +698,7 @@ static void refresh_outputs(void){
  for(int i=0;i<nmon;i++){
   Monitor *m=&mon[i];
   m->bar=create_window(m->x,m->y,m->w,m->height,1);
-  m->enabled=1;m->mapped=1;
+  m->enabled=1;m->mapped=!overlay_bar;m->peek=0;
   if(active_name[0]&&!strcmp(active_name,m->name))chosen_mon=i;
   if(debug_mode)fprintf(stderr,"i3-island: %s %dx%d+%d+%d výška=%d okno=0x%lx preview=%d reserve=%d\n",
    m->name,m->w,m->h,m->x,m->y,m->height,(unsigned long)m->bar,preview_mode,reserve_mode);
@@ -702,7 +735,9 @@ static int focused_parent_layout(json_object *node,const char *parent,
  }
  return 0;
 }
+static char urg_name[160]; /* 2.0: a window that wants attention */
 static void walk_tree(json_object *node,const char *workspace,int depthloop){if(!node||depthloop>64)return;const char *type=jstr(node,"type"),*current=workspace;
+ if(!strcmp(type,"con")&&jbool(node,"urgent")&&*jstr(node,"name")&&!urg_name[0])safe_copy(urg_name,sizeof urg_name,jstr(node,"name"));
  if(!strcmp(type,"workspace")){current=jstr(node,"name");for(int i=0;i<nmon;i++)if(!strcmp(mon[i].wsname,current)){
  safe_copy(mon[i].layout,sizeof mon[i].layout,jstr(node,"layout"));
  /* Focused nested layouts override the workspace-level default. */
@@ -717,13 +752,432 @@ static void walk_tree(json_object *node,const char *workspace,int depthloop){if(
  nodes=jobj(node,"floating_nodes");if(json_object_is_type(nodes,json_type_array))for(int i=0;i<(int)json_object_array_length(nodes);i++)walk_tree(json_object_array_get_idx(nodes,i),current,depthloop+1);
 }
 static void refresh_workspaces(void){json_object *ws=ipc_query(1,NULL);if(!ws)return;int before=chosen_mon;
- for(int j=0;j<nmon;j++){memset(mon[j].work,0,sizeof mon[j].work);mon[j].active_tag=0;mon[j].title[0]=0;mon[j].wsname[0]=0;}
- int n=json_object_array_length(ws);for(int i=0;i<n;i++){json_object *w=json_object_array_get_idx(ws,i);int m=findmon(jstr(w,"output")),number=jnum(w,"num");if(m<0||number<1||number>9)continue;mon[m].work[number]=1;if(jbool(w,"visible")){mon[m].active_tag=number;safe_copy(mon[m].wsname,sizeof mon[m].wsname,jstr(w,"name"));}if(jbool(w,"focused"))chosen_mon=m;}
- json_object_put(ws);if(before!=chosen_mon&&panel)close_panel();json_object *tree=ipc_query(4,NULL);if(tree){walk_tree(tree,"",0);json_object_put(tree);}
+ for(int j=0;j<nmon;j++){memset(mon[j].work,0,sizeof mon[j].work);mon[j].urgent=0;mon[j].active_tag=0;mon[j].title[0]=0;mon[j].wsname[0]=0;}
+ int n=json_object_array_length(ws);for(int i=0;i<n;i++){json_object *w=json_object_array_get_idx(ws,i);int m=findmon(jstr(w,"output")),number=jnum(w,"num");if(m<0||number<1||number>9)continue;mon[m].work[number]=1;if(jbool(w,"urgent"))mon[m].urgent|=1<<number;if(jbool(w,"visible")){mon[m].active_tag=number;safe_copy(mon[m].wsname,sizeof mon[m].wsname,jstr(w,"name"));}if(jbool(w,"focused"))chosen_mon=m;}
+ json_object_put(ws);if(before!=chosen_mon&&panel&&panel!=12)close_panel();json_object *tree=ipc_query(4,NULL);urg_name[0]=0;if(tree){walk_tree(tree,"",0);json_object_put(tree);}
  }
+/* ---- Capsules from island.conf (1.0.25) ----
+ * Every module measures itself, the capsule adds padding and gaps. With the
+ * default island.conf the result is pixel-identical to 1.0.24. */
+typedef struct {
+ char date[40],clock[20],battery[16],temp[24],title[NAME_LEN],countdown[16],wday[16],live[176];
+ int large,h,pad,sep_gap,sep_h,ring_d,ring_gap,tag_gap,tag_min,weather_gap,caffeine_gap,timer_color;
+} BarFrame;
+static int is_meter(int id){return id==IM_NET||id==IM_CPU||id==IM_RAM;}
+/* 2.0: live activities (below) */
+static char live_text[160];static int live_icon_w(int h);static void live_fit(char *out,size_t cap,const char *text,int max);
+static void live_draw(Pixmap pix,int x,const BarFrame *f,int ty);static void live_click(void);static void today_take(const char *date);
+static void live_tick(void);static void pl_read(void);static void spawn_sh(const char *cmd);static void set_nonblock(int fd);static int pl_fd;static unsigned long live_until;
+/* ---- 1.1: one capsule ----------------------------------------------------
+ * style = single: at rest the capsule shows workspace dots, weather and the
+ * time (+ running timer, caffeine, a low battery, problem rings). Pointing
+ * at it, or an open panel, shows everything from the center and right
+ * lines. bar_layout() says what each capsule shows; paint and clicks use it. */
+#define ID_DOTS 98 /* pseudo module: page dots of the workspaces */
+#define ID_WDAY 97 /* pseudo module: the weekday before the time (1.1.4) */
+#define ID_BATSEG 96 /* 1.2: battery as a 5-segment gauge + percent */
+#define ID_CLOCK 95  /* 1.2: weekday + time (1.3: on the capsule, no box) */
+#define ID_NUMS 94   /* 1.3: clickable workspace numbers (expanded) */
+#define ID_LIVE 93   /* 2.0: live activity (song, event, attention) */
+static int live_on(int mi);
+#define MORPH_MS 120
+static unsigned long morph_until=0,morph_frame=0;
+static int bar_alerts(void){int a=0;
+ if(net_seen&&net_pct<0)a|=1;
+ if(cpu_pct>=conf.cpu_crit)a|=2;
+ if(ram_pct>=conf.ram_crit)a|=4;
+ return a;}
+static int bar_expanded(Monitor *m,int mi){return m->expand||(panel&&panel!=8&&mi==chosen_mon);}
+static void bar_layout(Monitor *m,int mi,unsigned char it[ISLAND_CAPS][ISLAND_CAP_ITEMS],int n[ISLAND_CAPS]){
+ int has_tags=island_conf_has(&conf,IM_TAGS);
+ memcpy(n,conf.n,sizeof conf.n);memcpy(it,conf.item,sizeof conf.item);
+ if(!conf.single)return;
+ n[0]=n[1]=n[2]=0;
+#define BAR_ADD(id) do{if(n[1]<ISLAND_CAP_ITEMS)it[1][n[1]++]=(unsigned char)(id);}while(0)
+ /* 1.1.2: the workspaces sit in the middle of the row: at rest page dots
+  * between the weather and the time, pointing at the capsule turns them
+  * into the clickable icons (center line | workspaces | right line). */
+ /* 1.3: the orbit stays; unfolded it gets the clickable numbers */
+ {int ex=bar_expanded(m,mi),mid=has_tags?ID_DOTS:IM_SEP;
+ if(ex){
+  static const int order[ISLAND_CAPS]={1,2,0};
+  for(int o=0;o<ISLAND_CAPS;o++){int c=order[o];
+   if(o==1){while(n[1]&&it[1][n[1]-1]==IM_SEP)n[1]--;if(n[1]||mid!=IM_SEP)BAR_ADD(mid);}
+   else if(o==2&&conf.n[0]>(has_tags?1:0)&&n[1]&&it[1][n[1]-1]!=IM_SEP)BAR_ADD(IM_SEP);
+   for(int i=0;i<conf.n[c];i++){int id=conf.item[c][i];
+    if(id==IM_TAGS)continue;
+    if(id==IM_SEP){if(n[1]&&it[1][n[1]-1]!=IM_SEP&&it[1][n[1]-1]!=mid)BAR_ADD(IM_SEP);continue;}
+    BAR_ADD(id);}}
+ }else{
+  int a=bar_alerts();
+  /* 1.1.4: the stopwatch only while a timer really runs (a chosen work
+   * mode stays "paused" for days), the weekday and the battery always */
+  /* 1.2 (instrument panel): weather | workspaces | battery | weekday+time
+   * at the far right. A running timer comes first, caffeine and problem
+   * rings sit before the clock. */
+  int live=live_on(mi);
+  if(live){BAR_ADD(ID_LIVE);BAR_ADD(IM_SEP);} /* 2.0: a live activity leads */
+  if(mi==chosen_mon&&timer_state==1&&island_conf_has(&conf,IM_TIMER))BAR_ADD(IM_TIMER);
+  if(!live&&island_conf_has(&conf,IM_WEATHER))BAR_ADD(IM_WEATHER);
+  if(has_tags)BAR_ADD(ID_DOTS);
+  if(battery_pct>=0&&island_conf_has(&conf,IM_BATTERY))BAR_ADD(ID_BATSEG);
+  if(caffeine_state==1&&island_conf_has(&conf,IM_CAFFEINE))BAR_ADD(IM_CAFFEINE);
+  if((a&1)&&island_conf_has(&conf,IM_NET))BAR_ADD(IM_NET);
+  if((a&2)&&island_conf_has(&conf,IM_CPU))BAR_ADD(IM_CPU);
+  if((a&4)&&island_conf_has(&conf,IM_RAM))BAR_ADD(IM_RAM);
+  if(island_conf_has(&conf,IM_TIME))BAR_ADD(ID_CLOCK);
+ }}
+#undef BAR_ADD
+ while(n[1]&&it[1][n[1]-1]==IM_SEP)n[1]--;
+}
+/* Icons that carry their own padding inside their slot. */
+static int self_padded(int id){return id==IM_LAYOUT||id==IM_TIMER||id==IM_NOTES;}
+static int item_gap(const BarFrame *f,int a,int b){
+ if(a==IM_SEP||b==IM_SEP)return 0;
+ if(a==ID_WDAY&&b==IM_TIME)return bar_px(6); /* "Pá 21:46" reads as one */
+ if(is_meter(a)&&is_meter(b))return f->ring_gap;
+ if(self_padded(a)||self_padded(b))return 0;
+ if(a==IM_TITLE||b==IM_TITLE)return f->weather_gap;
+ if((a==IM_WEATHER&&b==IM_CAFFEINE)||(a==IM_CAFFEINE&&b==IM_WEATHER))return f->caffeine_gap;
+ return f->sep_gap;
+}
+static int tags_width(Monitor *m,const BarFrame *f){
+ int n=0,w=0;
+ for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){
+  n++;
+#ifdef HAVE_XFT
+  int tw=tag_text_width(f->h,j);if(tw<f->tag_min)tw=f->tag_min;w+=tw;
+#else
+  w+=f->tag_min;
+#endif
+ }
+ if(n>1)w+=f->tag_gap*(n-1);
+ return w<bar_px(16)?bar_px(16):w;
+}
+/* Gold glow of the shown workspace dot, mixed by hand over the capsule
+ * colour: the bar is an ARGB window, a translucent fill would punch a hole. */
+static unsigned long mix_over_pill(unsigned long top,int a256){
+ unsigned long bg=use_argb?PILL_GLASS:BG,out=bg&0xff000000UL;
+ for(int sh=0;sh<24;sh+=8){unsigned long b=(bg>>sh)&255,t=(top>>sh)&255;
+  out|=((b*(256-a256)+t*a256)>>8)<<sh;}
+ return out;}
+/* 1.2: workspace glyphs drawn with the font from "tagfont" (the user's
+ * Predator font maps the digits to glyphs). NULL when the font is missing
+ * or turned off: then the page dots stay. */
+#ifdef HAVE_XFT
+static XftFont *glyph_font(int h){
+ static XftFont *f[2];static char name_for[2][64];static int tried[2];int big=h>=40;
+ if(!conf.tagfont[0])return NULL;
+ if(tried[big]&&!strcmp(name_for[big],conf.tagfont))return f[big];
+ if(f[big]){XftFontClose(dpy,f[big]);f[big]=NULL;}
+ tried[big]=1;snprintf(name_for[big],sizeof name_for[big],"%s",conf.tagfont);
+ {char name[128];FcChar8 *fam=NULL;
+  snprintf(name,sizeof name,"%s:pixelsize=%d",conf.tagfont,big?24:18);
+  f[big]=XftFontOpenName(dpy,DefaultScreen(dpy),name);
+  /* fontconfig always finds *some* font: accept only the asked family */
+  if(f[big]&&(FcPatternGetString(f[big]->pattern,FC_FAMILY,0,&fam)!=FcResultMatch||strcasecmp((const char*)fam,conf.tagfont))){
+   XftFontClose(dpy,f[big]);f[big]=NULL;}}
+ return f[big];
+}
+static int glyph_w(int h,int j){
+ XftFont *g=glyph_font(h);char num[4];XGlyphInfo e;
+ if(!g)return 0;
+ snprintf(num,sizeof num,"%d",j);
+ XftTextExtentsUtf8(dpy,g,(const FcChar8*)num,(int)strlen(num),&e);return e.xOff>4?e.xOff:4;
+}
+#else
+static void *glyph_font(int h){(void)h;return NULL;}
+static int glyph_w(int h,int j){(void)h;(void)j;return 0;}
+#endif
+/* ---- 1.9: workspaces from island.conf [tagy] ------------------------------
+ * Every workspace with windows (and the shown one) gets its look from
+ * [tagy]: a glyph from the user's Nerd Font, "tecka" (a big round dot) or
+ * "blob" (a 7x6 pixel creature, three shapes taking turns), separately for
+ * the shown workspace and the others, per workspace or as the default for
+ * all. The shown one is bigger and hops after a switch (a shown blob also
+ * blinks: after the hop and then every 6 s); red = wants attention. No
+ * glow. The same look folded and unfolded; a click opens the workspace. */
+static const char *const blob_shape[3][6]={
+ {".#####.","#######","#E##E##","#######","#######",".#####."},
+ {"#.....#","##...##","#######","#E###E#","#######",".#####."},
+ {"..###..",".#####.","###E###","#######","#######",".##.##."}};
+static unsigned long blob_wake=0; /* next blink edge, 0 = none */
+static int blob_px(int h){return h>=40?3:2;}
+static int tg_gap(int h){return h>=40?9:7;}
+static int tg_dot(int h){return h*3/10<7?7:h*3/10;}
+#ifdef HAVE_XFT
+static const char *const tg_fam[]={"MesloLGM Nerd Font","Symbols Nerd Font","Symbols Nerd Font Mono","JetBrainsMono Nerd Font","Hack Nerd Font","Iosevka Nerd Font","Material Design Icons"};
+#define TG_NFAM ((int)(sizeof tg_fam/sizeof *tg_fam))
+/* [panel size][family][small/big] */
+static XftFont *tg_fonts[2][TG_NFAM][2];static unsigned char tg_tried[2][TG_NFAM][2];
+static XftFont *tg_font_for(int h,unsigned cp,int big){
+ int t=h>=40;
+ for(int i=0;i<TG_NFAM;i++){
+  if(!tg_tried[t][i][big]){tg_tried[t][i][big]=1;
+   tg_fonts[t][i][big]=XftFontOpen(dpy,DefaultScreen(dpy),XFT_FAMILY,XftTypeString,tg_fam[i],XFT_PIXEL_SIZE,XftTypeDouble,h*(big?0.70:0.56),NULL);}
+  if(tg_fonts[t][i][big]&&XftCharExists(dpy,tg_fonts[t][i][big],(FcChar32)cp))return tg_fonts[t][i][big];}
+ return NULL;
+}
+#else
+static void *tg_font_for(int h,unsigned cp,int big){(void)h;(void)cp;(void)big;return NULL;}
+#endif
+/* Look of workspace j (1..9) and its width; a glyph no font has = a dot. */
+static int tg_item(int h,int j,int on,unsigned *cp,int *w){
+ int kind=island_tag_look(&conf,j-1,on,cp);
+ if(kind==ISLAND_TK_GLYPH){
+#ifdef HAVE_XFT
+  XftFont *fn=tg_font_for(h,*cp,on);
+  if(fn){XGlyphInfo e;FcChar32 ch=(FcChar32)*cp;XftTextExtents32(dpy,fn,&ch,1,&e);
+   *w=(e.width>e.xOff?e.width:e.xOff)+2;return kind;}
+#endif
+  kind=ISLAND_TK_DOT;}
+ *w=kind==ISLAND_TK_BLOB?7*blob_px(h):tg_dot(h);
+ return kind;
+}
+static int tags_look_width(Monitor *m,int h){
+ int w=0,c=0;
+ for(int j=1;j<=9;j++){unsigned cp;int iw;
+  if(!(m->work[j]||m->active_tag==j))continue;
+  tg_item(h,j,m->active_tag==j,&cp,&iw);w+=iw;c++;}
+ return c?w+(c-1)*tg_gap(h):0;
+}
+static void draw_tags_look(Pixmap pix,Monitor *m,const BarFrame *f,int x){
+ static const int hop[6]={-1,-2,-3,-2,-1,0};
+ int h=f->h,dy=0,blink=0,nblob=0,sc=h>=40?2:1;unsigned long now=now_ms(),since;
+ unsigned cpa;
+ if(m->dial_to!=m->active_tag||!m->dial_t0){m->dial_to=m->active_tag;m->dial_t0=now;
+  if(conf.anim&&morph_until<now+1000)morph_until=now+1000;}
+ since=now-m->dial_t0;
+ if(conf.anim){
+  if(since<540)dy=hop[since/90]*sc;
+  if(m->active_tag>=1&&m->active_tag<=9&&island_tag_look(&conf,m->active_tag-1,1,&cpa)==ISLAND_TK_BLOB){
+   blink=(since>=700&&since<850)||(since>=1000&&(since-1000)%6000>=5850);
+   if(since>=1000){unsigned long k=(since-1000)%6000,edge=now+(k<5850?5850-k:6000-k);
+    if(!blob_wake||edge<blob_wake||blob_wake<=now)blob_wake=edge;}}}
+ for(int j=1;j<=9;j++){m->tag_x[j]=0;m->tag_w[j]=0;
+  if(!(m->work[j]||m->active_tag==j))continue;
+  int on=m->active_tag==j,urg=!!(m->urgent&(1<<j)),w,kind;unsigned cp;
+  kind=tg_item(h,j,on,&cp,&w);
+  unsigned long col=urg?RED:on?(conf.tag_col[0]?conf.tag_col[0]:0xfffe8019UL)
+   :conf.tag_col[1]?conf.tag_col[1]:kind==ISLAND_TK_DOT?0xff6a5f55UL:0xff7c6f64UL;
+  int yo=on?dy:0;
+  if(kind==ISLAND_TK_DOT)roundrect(pix,x,(h-w)/2+yo,w,w,w/2,col);
+  else if(kind==ISLAND_TK_BLOB){int px=blob_px(h),yy=(h-6*px)/2+yo,awake=on||urg;
+   const char *const *rows=blob_shape[nblob++%3];
+   for(int ry=0;ry<6;ry++)for(int rx=0;rx<7;rx++){char c=rows[ry][rx];int X=x+rx*px,Y=yy+ry*px;
+    if(c=='.')continue;
+    fill(pix,X,Y,px,px,col);
+    if(c!='E')continue;
+    if(!awake||(on&&blink))fill(pix,X,Y+px/2,px,1,0xff141414UL);
+    else{fill(pix,X,Y,px,px,0xff141414UL);fill(pix,X,Y,1,1,0xffffffffUL);}}}
+#ifdef HAVE_XFT
+  else if(xdraw){XftFont *fn=tg_font_for(h,cp,on);XGlyphInfo e;XftColor xc;FcChar32 ch=(FcChar32)cp;
+   XftTextExtents32(dpy,fn,&ch,1,&e);
+   xc.pixel=0;xc.color.red=(unsigned short)(((col>>16)&255)*257);xc.color.green=(unsigned short)(((col>>8)&255)*257);
+   xc.color.blue=(unsigned short)((col&255)*257);xc.color.alpha=65535;
+   XftDrawString32(xdraw,&xc,fn,x+(w-(int)e.width)/2+e.x,(h-(int)e.height)/2+e.y+yo,&ch,1);}
+#endif
+  m->tag_x[j]=x-tg_gap(h)/2;m->tag_w[j]=w+tg_gap(h);x+=w+tg_gap(h);}
+}
+/* 1.1.2: 5 px page dots (6 px on the tall panel), the shown one a pill */
+static int dot_size(const BarFrame *f){return f->h/6<5?5:f->h/6>7?7:f->h/6;}
+static int dots_width(Monitor *m,const BarFrame *f){
+ int d=dot_size(f),w=0,c=0;
+ if(!glyph_font(f->h))return tags_look_width(m,f->h); /* 1.9: [tagy] */
+ if(glyph_font(f->h)){ /* 1.2: glyphs, 7 px apart */
+  for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){w+=glyph_w(f->h,j);c++;}
+  return c?w+7*(c-1)+8:d;}
+ for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){w+=m->active_tag==j?d*14/5:d;c++;}
+ return c?w+d*(c-1)+8:d;
+}
+static int item_width(Monitor *m,const BarFrame *f,int id){
+ switch(id){
+ case ID_DOTS:return dots_width(m,f);
+ case IM_TAGS:return tags_width(m,f);
+ case IM_LAYOUT:return bar_px(44);
+ case IM_TIMER:return bar_px(18)+(*f->countdown?text_width(f->countdown,0)+bar_px(10):0);
+ case IM_NOTES:return bar_px(25);
+ case IM_WEATHER:return bar_px(25)+text_width(f->temp,0)+6;
+ case IM_CAFFEINE:return bar_px(22);
+ case IM_NET:case IM_CPU:case IM_RAM:return f->ring_d;
+ case IM_BATTERY:return 25+8+text_width(f->battery,0);
+ case IM_DATE:return text_width(f->date,0);
+ case ID_WDAY:return text_width(f->wday,0);
+ case ID_BATSEG:return 5*4+4*2+6+text_width(f->battery,0);
+ case ID_CLOCK:return text_width(f->wday,0)+bar_px(6)+text_width(f->clock,0);
+ case ID_LIVE:return *f->live?live_icon_w(f->h)+bar_px(7)+text_width(f->live,0):0;
+ case ID_NUMS:{int w=0,c=0;char num[4];
+  for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){snprintf(num,sizeof num,"%d",j);w+=text_width(num,0);c++;}
+  return c?w+(c-1)*bar_px(7):0;}
+ case IM_TIME:return text_width(f->clock,0);
+ case IM_SEP:return 2*f->sep_gap+1; /* the line sits in the middle */
+ }
+ return 0; /* IM_TITLE: flexible */
+}
+static void draw_item(Pixmap pix,Monitor *m,int mi,const BarFrame *f,int id,int x,int w){
+ int h=f->h,ty=(h-23)/2;
+#ifdef HAVE_XFT
+ if(active_xft(0))ty=(h-active_xft(0)->height)/2-1;
+#endif
+ switch(id){
+ case ID_DOTS:{ /* 1.1.2: page dots in the middle of the row: the shown
+                   workspace a gold pill with a glow, red = attention */
+  if(!glyph_font(h)){draw_tags_look(pix,m,f,x);break;} /* 1.9: [tagy] */
+#ifdef HAVE_XFT
+  XftFont *g=glyph_font(h);
+  if(g&&xdraw){ /* 1.2: one glyph per workspace, the shown one gold with
+                   a soft halo (the glyph again, 1 px around, dimmed) */
+   int gx=x+4,base=(h-(g->ascent+g->descent))/2+g->ascent;
+   for(int j=1;j<=9;j++){m->tag_w[j]=0;if(!(m->work[j]||m->active_tag==j))continue;
+    int on=m->active_tag==j,urg=!!(m->urgent&(1<<j)),gw=glyph_w(h,j);char num[4];
+    snprintf(num,sizeof num,"%d",j);
+    unsigned long cols[2]={on&&!urg?mix_over_pill(GOLD,90):0,urg?RED:on?GOLD:mix_over_pill(INK,170)};
+    for(int pass=0;pass<2;pass++){if(!cols[pass])continue;
+     XRenderColor rc={(unsigned short)(((cols[pass]>>16)&255)*257),(unsigned short)(((cols[pass]>>8)&255)*257),(unsigned short)((cols[pass]&255)*257),65535};XftColor xc;
+     if(!XftColorAllocValue(dpy,visual,cmap,&rc,&xc))continue;
+     if(pass==0){static const int o[8][2]={{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,1},{-1,1},{1,-1}};
+      for(int k=0;k<8;k++)XftDrawStringUtf8(xdraw,&xc,g,gx+o[k][0],base+o[k][1],(const FcChar8*)num,(int)strlen(num));}
+     else XftDrawStringUtf8(xdraw,&xc,g,gx,base,(const FcChar8*)num,(int)strlen(num));
+     XftColorFree(dpy,visual,cmap,&xc);}
+    m->tag_x[j]=gx-3;m->tag_w[j]=gw+7;gx+=gw+7;
+   }
+   break;}
+#endif
+  int d=dot_size(f),gap=d,dx=x+4,dy=h/2-d-2; /* 1.1.3: number under it */
+  for(int j=1;j<=9;j++){m->tag_w[j]=0;if(!(m->work[j]||m->active_tag==j))continue;
+   int on=m->active_tag==j,urg=!!(m->urgent&(1<<j)),dw=on?d*14/5:d;
+   if(on&&!urg){static const int a[3]={28,44,72};
+    for(int k=0;k<3;k++){int g=3-k;roundrect(pix,dx-g,dy-g,dw+2*g,d+2*g,(d+2*g)/2,mix_over_pill(GOLD,a[k]));}}
+   roundrect(pix,dx,dy,dw,d,d/2,urg?RED:on?GOLD:INK);
+#ifdef HAVE_XFT
+   if(on&&xdraw){ /* 1.1.3: the workspace number under the shown one */
+    static XftFont *tiny[2];static int tried[2];int big=h>=40;
+    if(!tried[big]){char name[96];tried[big]=1;
+     snprintf(name,sizeof name,"MesloLGM Nerd Font,Commit Mono:pixelsize=%d:bold",h/3<10?10:h/3);
+     tiny[big]=XftFontOpenName(dpy,DefaultScreen(dpy),name);}
+    if(tiny[big]){char num[4];XGlyphInfo e;XftColor xc;unsigned long col=urg?RED:GOLD;
+     XRenderColor rc={(unsigned short)(((col>>16)&255)*257),(unsigned short)(((col>>8)&255)*257),(unsigned short)((col&255)*257),65535};
+     snprintf(num,sizeof num,"%d",j);
+     XftTextExtentsUtf8(dpy,tiny[big],(const FcChar8*)num,(int)strlen(num),&e);
+     if(XftColorAllocValue(dpy,visual,cmap,&rc,&xc)){
+      XftDrawStringUtf8(xdraw,&xc,tiny[big],dx+(dw-e.xOff)/2,h-2-tiny[big]->descent,(const FcChar8*)num,(int)strlen(num));
+      XftColorFree(dpy,visual,cmap,&xc);}}
+   }
+#endif
+   m->tag_x[j]=dx-gap/2;m->tag_w[j]=dw+gap;
+   dx+=dw+gap;
+  }
+  break;}
+ case IM_TAGS:{
+  int tx=x;
+  for(int j=1;j<=9;j++){m->tag_w[j]=0;if(!(m->work[j]||m->active_tag==j))continue;
+   int tw=f->tag_min;
+#ifdef HAVE_XFT
+   int measured=tag_text_width(h,j);if(measured>tw)tw=measured;
+#endif
+   m->tag_x[j]=tx;m->tag_w[j]=tw;
+#ifdef HAVE_XFT
+   tag_draw(pix,tx,0,tw,h,j,j==m->active_tag?GOLD:INK);
+#else
+   if(j==3)draw_folder_icon(pix,tx,0,tw,h,j==m->active_tag?GOLD:INK);
+   else {char t[8];snprintf(t,sizeof t,"%d",j);textdraw(pix,tx,(h-25)/2,tw,t,j==m->active_tag?GOLD:INK,1,0);}
+#endif
+   tx+=tw+f->tag_gap;
+  }
+  break;}
+ case IM_LAYOUT:layout_icon(pix,x+bar_px(6),(h-bar_px(17))/2,m->layout,GOLD);break;
+ case IM_TIMER:{
+  /* Center the stopwatch within its slot; a countdown (no title module)
+   * follows it. */
+  int stopwatch_d=f->large?20:16,timer_slot=bar_px(18);
+  stopwatch_icon(pix,x+(timer_slot-stopwatch_d)/2,(h-(stopwatch_d+4))/2,stopwatch_d,
+   timer_state==1&&mi==chosen_mon?GREEN:timer_state==2&&mi==chosen_mon?GOLD:MUTED);
+  if(*f->countdown)textdraw(pix,x+timer_slot-2,ty,text_width(f->countdown,0)+8,f->countdown, /* 2.0: room for the last digit */
+   timer_state==1&&timer_remaining<60?0xfffe8019UL:(unsigned long)f->timer_color,0,0); /* 2.0: last minute orange */
+  break;}
+ case IM_NOTES:draw_notes_icon(pix,x,0,w,h,GOLD);break;
+ case IM_TITLE:{
+  char fitted_title[NAME_LEN];
+  fit_title(f->title,w,fitted_title,sizeof fitted_title);
+  textdraw(pix,x,ty,w,fitted_title,timer_state==1&&mi==chosen_mon?GREEN:INK,0,0);
+  break;}
+ case IM_WEATHER:{
+  /* A 19px weather glyph needs padding on both sides, not a 19px slot. */
+  const int weather_slot=bar_px(25),wx=x,temperature_w=w-weather_slot-6;
+  const char *temperature=f->temp;
+  weather_icon_bar(pix,wx+bar_px(4),(h-24)/2,weather_code);
+  textdraw(pix,wx+weather_slot,ty,temperature_w+6,temperature,BLUE,1,0);
+  break;}
+ case IM_CAFFEINE:caffeine_icon(pix,x,0,w,h,caffeine_state);break;
+ case IM_NET:case IM_CPU:case IM_RAM:{
+  int k=id==IM_NET?0:id==IM_CPU?1:2;
+  meter_ring(pix,x,h,f->ring_d,k,mi==chosen_mon&&panel==11-k);
+  break;}
+ case IM_BATTERY:{
+  unsigned long batc=battery_pct<0?MUTED:battery_charging?GREEN:battery_pct<=10?RED:battery_pct<=20?GOLD:INK;
+  battery_icon(pix,x,(h-13)/2,battery_pct,battery_charging,batc);
+  textdraw(pix,x+25+8-4,ty,w-25-8+6,f->battery,batc,0,0);
+  break;}
+ case IM_DATE:textdraw(pix,x-4,ty,w+6,f->date,MUTED,0,0);break;
+ case ID_WDAY:textdraw(pix,x-4,ty,w+6,f->wday,MUTED,0,0);break;
+ case ID_BATSEG:{ /* 1.2: 5 segments, green / gold / red, + percent */
+  int lit=battery_pct<0?0:(battery_pct+19)/20,sh=f->large?13:10,sy=(h-sh)/2;
+  unsigned long on=battery_charging?GREEN:battery_pct<=20?RED:battery_pct<=50?GOLD:GREEN;
+  for(int k=0;k<5;k++)fill(pix,x+k*6,sy,4,sh,k<lit?on:0xff3c3836UL);
+  textdraw(pix,x+5*4+4*2+6-4,ty,w-28,f->battery,battery_charging?GREEN:MUTED,0,0);
+  break;}
+ case ID_NUMS:{ /* 1.3: shown = gold, attention = red, others muted */
+  int nx=x;char num[4];
+  for(int j=1;j<=9;j++){m->tag_w[j]=0;if(!(m->work[j]||m->active_tag==j))continue;
+   snprintf(num,sizeof num,"%d",j);int nw=text_width(num,0);
+   textdraw(pix,nx-4,ty,nw+8,num,(m->urgent&(1<<j))?RED:m->active_tag==j?GOLD:MUTED,0,0);
+   m->tag_x[j]=nx-bar_px(3);m->tag_w[j]=nw+bar_px(7);nx+=nw+bar_px(7);}
+  break;}
+ case ID_LIVE:live_draw(pix,x,f,ty);break;
+ case ID_CLOCK:{ /* 1.3: weekday + time straight on the capsule */
+  textdraw(pix,x-4,ty,text_width(f->wday,0)+6,f->wday,MUTED,0,0);
+  textdraw(pix,x+text_width(f->wday,0)+bar_px(6)-4,ty,text_width(f->clock,0)+6,f->clock,INK,0,0);
+  break;}
+ case IM_TIME:textdraw(pix,x-4,ty,w+6,f->clock,INK,0,0);break;
+ case IM_SEP:fill(pix,x+f->sep_gap,(h-f->sep_h)/2,1,f->sep_h,0xff504945UL);break;
+ }
+}
+/* Lay out and paint one capsule at x (width w). title_w is the room the
+ * flexible title gets. Click targets reach halfway into the gaps and out to
+ * the capsule's rounded ends. */
+static void paint_capsule(Pixmap pix,Monitor *m,int mi,const BarFrame *f,int c,
+                          int x,int w,int title_w,int shift){
+ int n=m->nlay[c],prev=-1,p=x+f->pad+shift,x0[ISLAND_CAP_ITEMS],x1[ISLAND_CAP_ITEMS],h=m->height; /* 1.1.1: full height, the row (f->h) may be lower */
+ if(conf.single)roundrect(pix,x,0,w,h,(h*28+50)/100,use_argb?PILL_GLASS:BG); /* 1.2: crisper */
+ else roundrect(pix,x,0,w,h,capsule_radius(h),use_argb?PILL_GLASS:BG);
+ if(conf.single){int r=(h*28+50)/100;fill(pix,x+r,0,w-2*r,1,mix_over_pill(INK,22));} /* 1.2: lit top edge */
+ m->cap_x[c]=x;m->cap_w[c]=w;
+ for(int i=0;i<n;i++){
+  int id=m->lay[c][i],iw=id==IM_TITLE?title_w:item_width(m,f,id);
+  x0[i]=x1[i]=0;
+  if(prev>=0)p+=item_gap(f,prev,id);
+  draw_item(pix,m,mi,f,id,p,iw);
+  x0[i]=p;x1[i]=p+iw;p+=iw;prev=id;
+ }
+ for(int i=0;i<n;i++){
+  int id=m->lay[c][i],lo,hi;
+  m->item_x[c][i]=m->item_w[c][i]=0;
+  if(id==IM_SEP)continue;
+  lo=i==0?x:(x1[i-1]+x0[i])/2;
+  hi=i==n-1?x+w:(x1[i]+x0[i+1]+1)/2;
+  if(i>0&&m->lay[c][i-1]==IM_SEP)lo=x0[i-1]+f->sep_gap; /* up to the line */
+  if(i<n-1&&m->lay[c][i+1]==IM_SEP)hi=x0[i+1]+f->sep_gap;
+  m->item_x[c][i]=(short)lo;m->item_w[c][i]=(short)(hi-lo);
+ }
+}
+static void render_corner(Monitor *m);
 static void render_bars_only(int only){
- char date[40],clockstr[20],v[64];
- date_text(date,sizeof date,clockstr,sizeof clockstr);
+ BarFrame f;
+ if(!conf_ready)island_conf_read();
+ memset(&f,0,sizeof f);
+ date_text(f.date,sizeof f.date,f.clock,sizeof f.clock);
+ /* 1.1.4: "Pá" from "Pá 04.12." for the capsule at rest */
+ {size_t k=strcspn(f.date," ");if(k>=sizeof f.wday)k=sizeof f.wday-1;memcpy(f.wday,f.date,k);f.wday[k]=0;}
  for(int i=0;i<nmon;i++){
   if(only>=0&&i!=only)continue;
   Monitor *m=&mon[i];if(!m->bar||m->full)continue;
@@ -734,134 +1188,128 @@ static void render_bars_only(int only){
 #endif
   fill(pix,0,0,m->w,m->height,CLEAR);
   int h=m->height,large=panel_large(h);
-  int left_x=4,pad=large?16:13,gap=large?24:19;
-  int tag_min=large?25:20;
-  int n=0,leftw=2*pad;
-  for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){
-   n++;
-#ifdef HAVE_XFT
-   int tw=tag_text_width(h,j);
-   if(tw<tag_min)tw=tag_min;
-   leftw+=tw;
-#else
-   leftw+=tag_min;
-#endif
-  }
-  if(n>1)leftw+=gap*(n-1);
-  if(leftw<2*pad+bar_px(16))leftw=2*pad+bar_px(16);
-  roundrect(pix,left_x,0,leftw,h,capsule_radius(h),use_argb?PILL_GLASS:BG);
-  int tx=left_x+pad;
-  for(int j=1;j<=9;j++)if(m->work[j]||m->active_tag==j){
-   int tw=tag_min;
-#ifdef HAVE_XFT
-   int measured=tag_text_width(h,j);if(measured>tw)tw=measured;
-#endif
-   m->tag_x[j]=tx;m->tag_w[j]=tw;
-#ifdef HAVE_XFT
-   tag_draw(pix,tx,0,tw,h,j,j==m->active_tag?GOLD:INK);
-#else
-   if(j==3)draw_folder_icon(pix,tx,0,tw,h,j==m->active_tag?GOLD:INK);
-   else {
-    char t[8];snprintf(t,sizeof t,"%d",j);
-    textdraw(pix,tx,(h-25)/2,tw,t,j==m->active_tag?GOLD:INK,1,0);
-   }
-#endif
-   tx+=tw+gap;
-  }
-  /* Three right-side groups with consistently scaled gaps, no blank space. */
-  snprintf(v,sizeof v,battery_pct<0?"--%%":"%d%%",battery_pct);
-  int pctw=text_width(v,0),datew=text_width(date,0),timew=text_width(clockstr,0);
-  int sep_gap=large?16:13,sep_h=large?24:19;
-  const int icon_w=25,icon_gap=8;
-  /* NET | CPU | RAM rings + a separator come first in this capsule (1.0.24). */
-  int ring_d=large?18:15,ring_gap=large?11:9,rings_w=3*ring_d+2*ring_gap;
-  int rightw=2*pad+rings_w+icon_w+icon_gap+pctw+datew+timew+6*sep_gap+3;
-  int rightx=m->w-rightw-4;
-  if(rightx<leftw+50)rightx=leftw+50;
-  roundrect(pix,rightx,0,rightw,h,capsule_radius(h),use_argb?PILL_GLASS:BG);
-  unsigned long batc=battery_pct<0?MUTED:battery_charging?GREEN:battery_pct<=10?RED:battery_pct<=20?GOLD:INK;
-  int p=rightx+pad;
-  int ty=(h-23)/2;
-#ifdef HAVE_XFT
- if(active_xft(0))ty=(h-active_xft(0)->height)/2-1;
-#endif
-  for(int k=0;k<3;k++){
-   int rx=p+k*(ring_d+ring_gap);
-   /* Click targets touch each other: half of the gap on either side. */
-   m->meter_x[k]=k?rx-ring_gap/2:rightx;
-   m->meter_w[k]=(k<2?rx+ring_d+(ring_gap+1)/2:rx+ring_d+sep_gap/2)-m->meter_x[k];
-   meter_ring(pix,rx,h,ring_d,k,i==chosen_mon&&panel==11-k);
-  }
-  p+=rings_w+sep_gap;
-  fill(pix,p,(h-sep_h)/2,1,sep_h,0xff504945UL);p+=1+sep_gap;
-  int clock_from=p-sep_gap/2;
-  battery_icon(pix,p,(h-13)/2,battery_pct,battery_charging,batc);
-  p+=icon_w+icon_gap;
-  textdraw(pix,p-4,ty,pctw+6,v,batc,0,0);p+=pctw+sep_gap;
-  fill(pix,p,(h-sep_h)/2,1,sep_h,0xff504945UL);p+=1+sep_gap;
-  textdraw(pix,p-4,ty,datew+6,date,MUTED,0,0);p+=datew+sep_gap;
-  fill(pix,p,(h-sep_h)/2,1,sep_h,0xff504945UL);p+=1+sep_gap;
-  textdraw(pix,p-4,ty,timew+6,clockstr,INK,0,0);
-  m->clock_x=clock_from;m->bat_x=clock_from+sep_gap/2;
-  /* The dynamic middle pill scales each interactive slot along with text. */
-  char title[NAME_LEN];
+  f.h=h;f.large=large;f.pad=large?16:13;f.tag_gap=large?24:19;f.tag_min=large?25:20;
+  f.sep_gap=large?16:13;f.sep_h=large?24:19;f.ring_d=large?18:15;f.ring_gap=large?11:9;
+  /* Leave a full buffer between window title and the weather pictogram. */
+  f.weather_gap=large?22:17;f.caffeine_gap=bar_px(5);
+  int outer_gap=large?24:19;
+  snprintf(f.battery,sizeof f.battery,battery_pct<0?"--%%":"%d%%",battery_pct);
+  snprintf(f.temp,sizeof f.temp,"%s",*weather_temp?weather_temp:"--");
+  /* A running timer takes over the title on the chosen monitor; without a
+   * title module its countdown sits next to the stopwatch instead. */
+  bar_layout(m,i,m->lay,m->nlay);
+  int has_title=0;
+  for(int k=0;k<m->nlay[1];k++)if(m->lay[1][k]==IM_TITLE)has_title=1;
+  f.countdown[0]=0;f.timer_color=timer_state==2?GOLD:GREEN;
   if(i==chosen_mon&&timer_state>0){
    const char *label=timer_mode==1?"Projekt":timer_mode==2?"Poradenství":"Vlastní";
-   snprintf(title,sizeof title,"%s %s%02d:%02d",label,timer_state==2?"Pozast. ":"",
+   snprintf(f.title,sizeof f.title,"%s %s%02d:%02d",label,timer_state==2?"Pozast. ":"",
     timer_remaining/60,timer_remaining%60);
+   if(!has_title)snprintf(f.countdown,sizeof f.countdown,"%02d:%02d",timer_remaining/60,timer_remaining%60);
   }
-  else safe_copy(title,sizeof title,*m->title?m->title:"i3");
-  /* Leave a full buffer between window title and the weather pictogram. */
-  int weather_gap=large?22:17,outer_gap=large?24:19;
-  /* A 19px weather glyph needs padding on both sides, not a 19px slot. */
-  const int layout_slot=bar_px(44),timer_slot=bar_px(18),notes_slot=bar_px(25),weather_slot=bar_px(25);
-  const int caffeine_slot=bar_px(22),caffeine_gap=bar_px(5);
-  const char *temperature=*weather_temp?weather_temp:"--";
-  int temperature_w=text_width(temperature,0);
-  IslandCenterGeometry cg=island_center_geometry_sized(m->w,
-   left_x+leftw+outer_gap,rightx-outer_gap,
-   text_width(title,0),temperature_w+caffeine_gap+caffeine_slot,pad,weather_gap,
-   layout_slot,timer_slot+notes_slot,weather_slot,bar_px(18));
-  int cx=cg.x,cw=cg.width;
-  roundrect(pix,cx,0,cw,h,capsule_radius(h),use_argb?PILL_GLASS:BG);
-  int inner=cx+pad;
-  m->layout_x=inner;m->layout_w=bar_px(34);
-  layout_icon(pix,inner+bar_px(6),(h-bar_px(17))/2,m->layout,GOLD);
-  m->timer_x=inner+layout_slot;
-  /* Center the stopwatch within its existing click target; never extend into
-   * the adjacent notes button, including on the smaller external display. */
-  int stopwatch_d=large?20:16;
-  stopwatch_icon(pix,m->timer_x+(timer_slot-stopwatch_d)/2,
-   (h-(stopwatch_d+4))/2,stopwatch_d,
-   timer_state==1&&i==chosen_mon?GREEN:timer_state==2&&i==chosen_mon?GOLD:MUTED);
-  m->notes_x=m->timer_x+timer_slot;
-  m->notes_w=notes_slot;
-  draw_notes_icon(pix,m->notes_x,0,notes_slot,h,GOLD);
-  int title_x=m->notes_x+notes_slot;
-  char fitted_title[NAME_LEN];
-  fit_title(title,cg.title_width,fitted_title,sizeof fitted_title);
-  textdraw(pix,title_x,ty,cg.title_width,fitted_title,
-   timer_state==1&&i==chosen_mon?GREEN:INK,0,0);
-  int wx=title_x+cg.title_width+weather_gap;
-  m->weather_x=wx-weather_gap/2;
-  weather_icon_bar(pix,wx+bar_px(4),(h-24)/2,weather_code);
-  textdraw(pix,wx+weather_slot,ty,temperature_w+6,temperature,BLUE,1,0);
-  m->caffeine_x=wx+weather_slot+temperature_w+6+caffeine_gap;
-  m->caffeine_w=caffeine_slot;
-  caffeine_icon(pix,m->caffeine_x,0,caffeine_slot,h,caffeine_state);
+  else safe_copy(f.title,sizeof f.title,*m->title?m->title:"i3");
+  f.live[0]=0;if(live_on(i))live_fit(f.live,sizeof f.live,live_text,bar_px(330)); /* 2.0 */
+  /* Bar-row widths of all three capsules (0 = hidden). */
+  int base[ISLAND_CAPS];
+  for(int c=0;c<ISLAND_CAPS;c++){
+   int prev=-1,w=0;
+   for(int k=0;k<m->nlay[c];k++){int id=m->lay[c][k];
+    if(prev>=0)w+=item_gap(&f,prev,id);
+    if(id!=IM_TITLE)w+=item_width(m,&f,id);
+    prev=id;}
+   base[c]=m->nlay[c]?2*f.pad+w:0;
+   m->cap_x[c]=m->cap_w[c]=0;
+  }
+  int left_x=4,leftw=base[0];
+  int rightw=base[2],rightx=m->w-rightw-4;
+  if(rightw&&rightx<leftw+50)rightx=leftw+50;
+  if(leftw)paint_capsule(pix,m,i,&f,0,left_x,leftw,0,0);
+  if(rightw)paint_capsule(pix,m,i,&f,2,rightx,rightw,0,0);
+  if(m->nlay[1]){
+   /* The center stays screen-centred inside the corridor between the side
+    * capsules; only the title gives way when space runs out. */
+   int left_limit=leftw?left_x+leftw+outer_gap:4,right_limit=rightw?rightx-outer_gap:m->w-4;
+   int fixed=base[1],cw,cx,title_w=0;
+   if(has_title){
+    /* Same model as before: everything but the title is "fixed" (passed as
+     * one slot), the title shrinks first, the pill stays centred. */
+    IslandCenterGeometry cg=island_center_geometry_sized(m->w,left_limit,right_limit,
+     text_width(f.title,0),0,f.pad,0,fixed-2*f.pad-6,0,0,bar_px(18));
+    cw=cg.width;cx=cg.x;title_w=cg.title_width;
+   }else{
+    int available=right_limit-left_limit;
+    cw=fixed<available?fixed:available;cx=(m->w-cw)/2;
+    if(cx<left_limit)cx=left_limit;
+    if(cx+cw>right_limit)cx=right_limit-cw;
+   }
+   /* 1.1: glide to a new width in MORPH_MS (ease-out); the content is
+    * clipped to the capsule meanwhile. An open panel keeps it still. */
+   int shift=0,gliding=0;
+   if(conf.single&&conf.anim&&!(panel&&i==chosen_mon)&&m->mw_to>0&&cw>0){
+    unsigned long now=now_ms();
+    if(cw!=m->mw_to){m->mw_from=m->mw_cur>0?m->mw_cur:cw;m->mw_to=cw;m->mw_t0=now;
+     if(morph_until<now+MORPH_MS)morph_until=now+MORPH_MS;}
+    if(now-m->mw_t0<MORPH_MS){
+     double t=(double)(now-m->mw_t0)/MORPH_MS,e=1-(1-t)*(1-t)*(1-t);
+     int g=m->mw_from+(int)((cw-m->mw_from)*e+0.5);
+     if(g<1)g=1;
+     if(has_title){title_w-=cw-g;if(title_w<0)title_w=0;}else shift=(g-cw)/2;
+     cx+=(cw-g)/2;cw=g;gliding=1;}
+   }else m->mw_to=cw;
+   m->mw_cur=cw;
+   if(cw>0)paint_capsule(pix,m,i,&f,1,cx,cw,title_w,shift);
+   if(gliding){fill(pix,0,0,cx,h,CLEAR);fill(pix,cx+cw,0,m->w-cx-cw,h,CLEAR);}
+  }
   XCopyArea(dpy,pix,m->bar,gc,0,0,(unsigned)m->w,(unsigned)h,0,0);
   if(preview_mode&&!reserve_mode)XRaiseWindow(dpy,m->bar);
+  bar_input_shape(m);
 #ifdef HAVE_XFT
   if(xdraw){XftDrawDestroy(xdraw);xdraw=NULL;}
   bar_drawing=0;
 #endif
   XFreePixmap(dpy,pix);
  }
+ for(int i=0;i<nmon;i++)if(only<0||i==only)render_corner(&mon[i]);
  XFlush(dpy);
 }
 static void render_bars(void){render_bars_only(-1);}
-static int popup_w(Monitor *m){return panel_large(m->height)?510:440;}
-static int popup_h(int p){return p==1?408:p==2?242:p==3?315:p==4?350:p==5?218:p==6?445:p==7?415:p==8?115:p==9?392:p==10?342+cpu_rows()*28:p==11?332:160;}
+/* ---- 1.10: corner clock -------------------------------------------------
+ * While the island is auto-hidden, only the time stays: a small capsule in
+ * the top right corner, over the windows (fullscreen too), not taking a
+ * row. It goes away while the island itself is out. A click on it brings
+ * the island for 3 s. */
+static void render_corner(Monitor *m){
+ int want=overlay_bar&&!m->peek&&m->bar;
+ if(!want){if(m->clk){XDestroyWindow(dpy,m->clk);m->clk=0;}return;}
+ char d[32],t[16];date_text(d,sizeof d,t,sizeof t);
+ int large=panel_large(m->height);
+#ifdef HAVE_XFT
+ draw_scale=large;bar_drawing=1;
+#endif
+ int ch=m->height-6,pad=large?13:10,cw=text_width(t,0)+2*pad,cx=m->x+m->w-cw-4,cy=m->y+3;
+ if(!m->clk){m->clk=create_window(cx,cy,cw,ch,0);XStoreName(dpy,m->clk,"i3-island clock");m->clk_x=cx;m->clk_w=cw;m->clk_h=ch;}
+ else if(m->clk_x!=cx||m->clk_w!=cw||m->clk_h!=ch){XMoveResizeWindow(dpy,m->clk,cx,cy,(unsigned)cw,(unsigned)ch);m->clk_x=cx;m->clk_w=cw;m->clk_h=ch;}
+ Pixmap pix=XCreatePixmap(dpy,m->clk,(unsigned)cw,(unsigned)ch,(unsigned)depth);
+ fill(pix,0,0,cw,ch,CLEAR);
+ roundrect(pix,0,0,cw,ch,(ch*28+50)/100,use_argb?PILL_GLASS:BG);
+ int ty=(ch-23)/2;
+#ifdef HAVE_XFT
+ XftDraw *keep=xdraw;xdraw=XftDrawCreate(dpy,pix,visual,cmap);
+ if(active_xft(0))ty=(ch-active_xft(0)->height)/2-1;
+#endif
+ textdraw(pix,pad-4,ty,text_width(t,0)+8,t,INK,0,0);
+#ifdef HAVE_XFT
+ if(xdraw)XftDrawDestroy(xdraw);
+ xdraw=keep;bar_drawing=0;
+#endif
+ XCopyArea(dpy,pix,m->clk,gc,0,0,(unsigned)cw,(unsigned)ch,0,0);
+ XFreePixmap(dpy,pix);
+}
+static int popup_w(Monitor *m){if(panel==12)return panel_large(m->height)?820:700;return panel_large(m->height)?510:440;}
+static int l_height(void);
+static void l_resize(void);
+static int popup_h(int p){return p==1?408:p==2?242:p==3?315:p==4?350:p==5?218:p==6?445:p==7?415:p==8?115:p==9?392:p==10?342+cpu_rows()*28:p==11?332:p==12?l_height():160;}
+static void l_render(Pixmap pix,int w);
 static void render_popup(void){if(!panel||chosen_mon<0||chosen_mon>=nmon)return;Monitor *m=&mon[chosen_mon];if(!m->pop)return;int w=popup_w(m),h=popup_h(panel);Pixmap pix=XCreatePixmap(dpy,m->pop,(unsigned)w,(unsigned)h,(unsigned)depth);
 #ifdef HAVE_XFT
  draw_scale=panel_large(m->height);bar_drawing=0;xdraw=XftDrawCreate(dpy,pix,visual,cmap);
@@ -881,6 +1329,7 @@ static void render_popup(void){if(!panel||chosen_mon<0||chosen_mon>=nmon)return;
  char footer[110];if(marker_state==1)snprintf(footer,sizeof footer,"Načítám obsazenost...");else if(marker_state==3)snprintf(footer,sizeof footer,"Obsazenost se nepodařilo načíst");else if(marker_state==4)snprintf(footer,sizeof footer,"Tečky: starší údaje");else snprintf(footer,sizeof footer,"Zlatá tečka = schůzka");
  textdraw(pix,18,329,w-36,footer,marker_state==3?RED:MUTED,1,0);
  draw_button(pix,18,360,w-36,34,selected_day?"Program vybraného dne >":"Vyber datum",selected_day?GOLD:MUTED);
+ }else if(panel==12){l_render(pix,w);
  }else if(panel==2){
  textdraw(pix,20,15,w-40,"Počasí – třídenní předpověď",INK,0,1);
  fill(pix,18,55,w-36,1,0xff504945UL);
@@ -963,6 +1412,17 @@ static void render_popup(void){if(!panel||chosen_mon<0||chosen_mon>=nmon)return;
 #endif
  XFreePixmap(dpy,pix);XFlush(dpy);
 }
+/* Which capsule a panel opens under: the one holding its module, else the
+ * center (e.g. notices, or a module that island.conf hides). */
+static int panel_cap(int p){
+ if(conf.single)return 1; /* 1.1: every panel hangs under the one capsule */
+ int mod=(p==1||p==6||p==7)?IM_DATE:p==2?IM_WEATHER:(p>=3&&p<=5)?IM_TIMER:
+         p==9?IM_RAM:p==10?IM_CPU:p==11?IM_NET:-1;
+ int c=mod<0?-1:island_conf_cap_of(&conf,mod);
+ if(c<0&&mod==IM_DATE)c=island_conf_cap_of(&conf,IM_TIME);
+ if(c<0&&mod==IM_DATE)c=island_conf_cap_of(&conf,IM_BATTERY);
+ return c<0?1:c;
+}
 /* The helper scans /proc for top programs only while that panel is open. */
 static void meter_switch(int from,int to){
  if(from==9&&to!=9)helper_command("C|RAM|CLOSE");
@@ -970,18 +1430,545 @@ static void meter_switch(int from,int to){
  if(to==9&&from!=9){ram_top_count=-1;helper_command("C|RAM|OPEN");}
  if(to==10&&from!=10){cpu_top_count=-1;helper_command("C|CPU|OPEN");}
 }
-static void close_panel(void){meter_switch(panel,0);if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}panel=0;scroll=0;}
-static void open_panel(int p){if(nmon<1)return;meter_switch(panel,p);if(panel==5)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}
+/* 1.10.2: the typing panels (5 timer minutes, 12 launcher) need the
+ * keyboard. The popup was just mapped: grabbing before the server has it
+ * on screen fails (GrabNotViewable), and the text then went nowhere until
+ * the pointer touched the popup. Sync, grab, and retry every 25 ms for
+ * up to 2 s until the grab holds. */
+static unsigned long kb_until=0;
+static void kb_grab(void){
+ Monitor *m=(chosen_mon>=0&&chosen_mon<nmon)?&mon[chosen_mon]:NULL;
+ if(!(panel==5||panel==12)||!m||!m->pop){kb_until=0;return;}
+ XSync(dpy,False);
+ XWindowAttributes wa;
+ if(!XGetWindowAttributes(dpy,m->pop,&wa)||wa.map_state!=IsViewable)return;
+ XSetInputFocus(dpy,m->pop,RevertToPointerRoot,CurrentTime);
+ if(XGrabKeyboard(dpy,m->pop,True,GrabModeAsync,GrabModeAsync,CurrentTime)==GrabSuccess)kb_until=0;
+}
+static void close_panel(void){kb_until=0;meter_switch(panel,0);if(panel==12)helper_command("C|L|CLOSE");if(panel==5||panel==12)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}panel=0;scroll=0;if(conf.single)render_bars(); /* 1.1: fold the capsule */}
+static void open_panel(int p){if(nmon<1)return;meter_switch(panel,p);if(panel==12&&p!=12)helper_command("C|L|CLOSE");if(panel==5||panel==12)XUngrabKeyboard(dpy,CurrentTime);for(int i=0;i<nmon;i++)if(mon[i].pop){XDestroyWindow(dpy,mon[i].pop);mon[i].pop=0;}
  panel=p;scroll=0;Monitor *m=&mon[chosen_mon];int w=popup_w(m),h=popup_h(p);
- /* RAM/CPU/network details hang under the right capsule, the rest centred. */
- m->pop=create_window(p>=9&&p<=11?m->x+m->w-w-4:m->x+(m->w-w)/2,m->y+m->height,w,h,0);XRaiseWindow(dpy,m->pop);
- if(p==5){input_minutes[0]=0;XSetInputFocus(dpy,m->pop,RevertToPointerRoot,CurrentTime);XGrabKeyboard(dpy,m->pop,True,GrabModeAsync,GrabModeAsync,CurrentTime);}render_popup();}
+ /* 1.0.25: a panel hangs under the capsule of its module (island.conf):
+  * left-aligned under the left one, right-aligned under the right one. */
+ int c=panel_cap(p),px=m->x+(m->w-w)/2;
+ if(c==0&&m->cap_w[0])px=m->x+m->cap_x[0];
+ else if(c==2&&m->cap_w[2])px=m->x+m->cap_x[2]+m->cap_w[2]-w;
+ if(px<m->x)px=m->x;
+ if(px+w>m->x+m->w)px=m->x+m->w-w;
+ m->pop=create_window(px,m->y+m->height,w,h,0);XRaiseWindow(dpy,m->pop);
+ if(p==5)input_minutes[0]=0;
+ if(p==5||p==12){kb_until=now_ms()+2000;kb_grab();} /* 1.10.2: until it holds */if(conf.single&&p!=8)render_bars();render_popup();}
 static void start_calendar(void){time_t t=time(NULL);struct tm tm;localtime_r(&t,&tm);month_delta=0;selected_day=tm.tm_mday;google_month_request();open_panel(1);}
 static void open_day(void){if(selected_day<1)return;choose_day(selected_day);nev=0;google_status=1;char cmd[80];snprintf(cmd,sizeof cmd,"C|GCAL|DAY|%s",google_date);helper_command(cmd);open_panel(6);}
 static void open_choices(void){google_status=1;helper_command("C|GCAL|LIST");open_panel(7);}
 static void save_choices(void){uint64_t bits=0;for(int i=0;i<ncals&&i<40;i++)if(cals[i].checked)bits|=1ULL<<i;char b[100];snprintf(b,sizeof b,"C|GCAL|SAVE|%llx",(unsigned long long)bits);helper_command(b);save_pending=1;google_status=1;marker_state=0;marker_month[0]=0;render_popup();}
 static void timer_click(int minutes){char b[80];snprintf(b,sizeof b,"C|CUSTOM|%d",minutes);helper_command(b);timer_mode=3;timer_state=1;timer_remaining=minutes*60;timer_total=timer_remaining;open_panel(4);}
 static void timer_select(int mode){char b[80];snprintf(b,sizeof b,"C|MODE|%d",mode);helper_command(b);timer_mode=mode;timer_state=1;timer_phase=0;timer_remaining=50*60;timer_total=timer_remaining;open_panel(4);}
+/* ---- Spouštěč (1.0.26, Alt+Space) ----
+ * Popup 12 under the center capsule: search field + eight rows. The UI only
+ * draws and sends the query; i3-helper searches (island-launcher.h) and
+ * starts programs. Windows (i3 IPC) and island actions are handled here. */
+#define L_ROWS 7
+#define L_FIELD_Y 14
+#define L_FIELD_H 46
+#define L_CHIP_Y 68
+#define L_CHIP_H 26
+#define L_ROW_Y 104
+#define L_ROW_H 52
+#define L_FOOT 38
+typedef struct {char kind,glyph[8],key[304],name[364],detail[364];} LRow;
+static LRow l_rows[IL_MAX_RESULTS],l_next[IL_MAX_RESULTS];
+static int l_n=0,l_next_n=0,l_total=0,l_next_total=0,l_sel=0,l_top=0,l_mode=IL_MODE_ALL;
+static int l_seq=0,l_shown=-1,l_tag=0;
+static char l_query[IL_QUERY_MAX]="",l_note[160]="",l_next_note[160]="",l_armed[304]="";
+static unsigned long l_armed_until=0;
+#ifdef HAVE_XFT
+static XftFont *l_icon_font[2]={NULL,NULL};static int l_icon_tried[2]={0,0};
+#endif
+static char l_pending[200]="";static int l_pending_s=0;
+static unsigned l_key_mods=0,l_clients_mods=0;static KeyCode l_key_code=0,l_clients_code=0;
+static void l_send_query(void){char b[IL_QUERY_MAX+64];snprintf(b,sizeof b,"C|L|Q|%d|%d|%s",++l_seq,l_mode,l_query);helper_command(b);}
+/* Every window i3 manages (scratchpad excluded) for the helper's index. */
+static void l_tree(json_object *node,int ws,int depthloop){
+ if(!node||depthloop>64)return;
+ const char *type=jstr(node,"type"),*name=jstr(node,"name");
+ if(type&&!strcmp(type,"dockarea"))return; /* bars, i3-island itself */
+ if(type&&!strcmp(type,"workspace")){if(name&&!strcmp(name,"__i3_scratch"))return;ws=jnum(node,"num");}
+ json_object *win=jobj(node,"window");
+ if(win&&json_object_get_type(win)==json_type_int&&json_object_get_int64(win)>0){
+  json_object *props=jobj(node,"window_properties");char t[260],k[100],in[100],b[700];
+  il_wire(t,sizeof t,name?name:"");il_wire(k,sizeof k,jstr(props,"class")?jstr(props,"class"):"");
+  il_wire(in,sizeof in,jstr(props,"instance")?jstr(props,"instance"):"");
+  snprintf(b,sizeof b,"C|L|WIN|%lld|%d|%s|%s|%s",(long long)json_object_get_int64(jobj(node,"id")),ws>0?ws-1:-1,in,k,t);
+  helper_command(b);
+ }
+ const char *lists[]={"nodes","floating_nodes"};
+ for(int l=0;l<2;l++){json_object *a=jobj(node,lists[l]);if(!a||json_object_get_type(a)!=json_type_array)continue;
+  for(size_t i=0;i<json_object_array_length(a);i++)l_tree(json_object_array_get_idx(a,i),ws,depthloop+1);}
+}
+static void l_open(int mode){
+ if(nmon<1)return;
+ if(chosen_mon<0||chosen_mon>=nmon)chosen_mon=0;
+ l_tag=mon[chosen_mon].active_tag>0?mon[chosen_mon].active_tag-1:0;
+ l_query[0]=l_armed[0]=0;l_mode=mode;l_n=l_total=l_sel=l_top=0;l_shown=-1;
+ safe_copy(l_note,sizeof l_note,helper<0?"Pomocný proces neběží":"");
+ char b[40];snprintf(b,sizeof b,"C|L|OPEN|%d",l_tag);helper_command(b);
+ json_object *tree=ipc_query(4,NULL);if(tree){l_tree(tree,0,0);json_object_put(tree);}
+ helper_command("C|L|WEND");
+ l_send_query();open_panel(12);
+}
+/* Helper (re)connected while the launcher is open: send it everything. */
+static void l_resync(void){
+ char b[40];snprintf(b,sizeof b,"C|L|OPEN|%d",l_tag);helper_command(b);
+ json_object *tree=ipc_query(4,NULL);if(tree){l_tree(tree,0,0);json_object_put(tree);}
+ helper_command("C|L|WEND");l_note[0]=0;l_send_query();
+}
+static void l_toggle(int mode){
+ if(panel==12&&(mode==IL_MODE_ALL||l_mode==mode)){close_panel();return;}
+ if(panel==12){l_mode=mode;l_send_query();render_popup();return;}
+ l_open(mode);
+}
+/* "A|..." from the helper; empty fields are kept. */
+static void l_line(char *rest){
+ char *f[7];int n=0;char *p=rest;
+ for(f[n++]=p;n<7&&(p=strchr(p,'|'));){*p++=0;f[n++]=p;}
+ if(!strcmp(f[0],"BEGIN")&&n>=4){if(atoi(f[1])!=l_seq)return;l_next_n=0;l_next_total=atoi(f[2]);safe_copy(l_next_note,sizeof l_next_note,f[3]);il_unwire(l_next_note);}
+ else if(!strcmp(f[0],"R")&&n>=6){if(l_next_n>=IL_MAX_RESULTS)return;LRow *r=&l_next[l_next_n++];r->kind=f[1][0];
+  snprintf(r->glyph,sizeof r->glyph,"%s",f[2]);snprintf(r->key,sizeof r->key,"%s",f[3]);snprintf(r->name,sizeof r->name,"%s",f[4]);
+  snprintf(r->detail,sizeof r->detail,"%s",f[5]);il_unwire(r->key);il_unwire(r->name);il_unwire(r->detail);}
+ else if(!strcmp(f[0],"FOCUS")&&n>=2){char cmd[64];snprintf(cmd,sizeof cmd,"[con_id=%lld] focus",atoll(f[1]));ipc_command(cmd);} /* Zen tab via xdotool (1.0.30) */
+ else if(!strcmp(f[0],"END")&&n>=2){int seq=atoi(f[1]);if(seq!=l_seq||panel!=12)return;
+  memcpy(l_rows,l_next,sizeof l_rows[0]*(size_t)l_next_n);l_n=l_next_n;l_total=l_next_total;safe_copy(l_note,sizeof l_note,l_next_note);
+  if(seq!=l_shown)l_sel=l_top=0;
+  l_shown=seq;
+  if(l_sel>=l_n)l_sel=l_n>0?l_n-1:0;
+  l_resize();render_popup();}
+}
+static void l_action(const char *id){
+ int mins=0;Monitor *m=&mon[chosen_mon];
+ if(sscanf(id,"casovac-%d",&mins)==1&&mins>0){timer_click(mins);close_panel();}
+ else if(!strcmp(id,"kalendar"))start_calendar();
+ else if(!strcmp(id,"pocasi"))open_panel(2);
+ else if(!strcmp(id,"casovac"))open_panel(timer_state?4:3);
+ else if(!strcmp(id,"casovac-pauza")){if(timer_state==1)helper_command("C|PAUSE");else if(timer_state==2)helper_command("C|RESUME");if(timer_state)close_panel();else open_panel(3);}
+ else if(!strcmp(id,"ram"))open_panel(9);
+ else if(!strcmp(id,"cpu"))open_panel(10);
+ else if(!strcmp(id,"sit"))open_panel(11);
+ else{close_panel();
+  if(!strcmp(id,"poznamky"))launch_quick_notes(m);
+  else if(!strcmp(id,"caffeine")){if(caffeine_state!=2)helper_command("C|CAFFEINE|TOGGLE");}
+  else if(!strcmp(id,"odhlasit"))ipc_command("exit");}
+ render_bars();
+}
+static void l_activate(int idx,int shift){
+ if(idx<0||idx>=l_n)return;
+ LRow *r=&l_rows[idx];char b[400];
+ if(il_needs_confirm(r->key)&&(strcmp(l_armed,r->key)||now_ms()>l_armed_until)){
+  safe_copy(l_armed,sizeof l_armed,r->key);l_armed_until=now_ms()+4000;render_popup();return;}
+ l_armed[0]=0;
+ if(!strcmp(r->key,"ytwait")||!strcmp(r->key,"ytnone"))return;
+ if(!strncmp(r->key,"ytq:",4)){ /* YouTube: search here, stay open */
+  char text[IL_QUERY_MAX];safe_copy(text,sizeof text,r->key+4);
+  snprintf(b,sizeof b,"C|L|YT|%s",text);helper_command(b);
+  snprintf(l_query,sizeof l_query,"y %.190s",text);l_send_query();render_popup();return;}
+ if(!strncmp(r->key,"win:",4)&&!(shift&&r->kind=='a')){
+  snprintf(b,sizeof b,"C|L|HIT|%d|%d",l_shown,idx);helper_command(b);
+  char cmd[64];snprintf(cmd,sizeof cmd,"[con_id=%lld] focus",atoll(r->key+4));close_panel();ipc_command(cmd);return;}
+ if(!strncmp(r->key,"act:",4)&&strcmp(r->key,"act:uspat")&&strcmp(r->key,"act:restart")&&strcmp(r->key,"act:vypnout")){
+  char id[64];safe_copy(id,sizeof id,r->key+4);snprintf(b,sizeof b,"C|L|HIT|%d|%d",l_shown,idx);helper_command(b);l_action(id);return;}
+ snprintf(b,sizeof b,"C|L|RUN|%d|%d|%d",l_shown,idx,shift?1:0);helper_command(b);close_panel();
+}
+static void l_move(int d){if(!l_n)return;l_sel+=d;if(l_sel<0)l_sel=0;if(l_sel>l_n-1)l_sel=l_n-1;
+ if(l_sel<l_top)l_top=l_sel;
+ if(l_sel>=l_top+L_ROWS)l_top=l_sel-L_ROWS+1;
+ l_armed[0]=0;render_popup();}
+static void l_key(XKeyEvent *ke){
+ char text[16];KeySym sym=NoSymbol;(void)XLookupString(ke,text,sizeof text,&sym,NULL);
+ int ctrl=ke->state&ControlMask,shift=ke->state&ShiftMask,other=ke->state&(Mod1Mask|Mod4Mask),edited=0;
+ if(sym==XK_Escape||(ke->keycode==l_key_code&&(ke->state&(ShiftMask|ControlMask|Mod1Mask|Mod4Mask))==l_key_mods)){close_panel();render_bars();return;}
+ if(sym==XK_Return||sym==XK_KP_Enter){l_activate(l_sel,shift);return;}
+ if(sym==XK_Down||sym==XK_KP_Down||(ctrl&&(sym==XK_j||sym==XK_n)))l_move(1);
+ else if(sym==XK_Up||sym==XK_KP_Up||(ctrl&&(sym==XK_k||sym==XK_p)))l_move(-1);
+ else if(sym==XK_Page_Down||sym==XK_KP_Page_Down)l_move(L_ROWS);
+ else if(sym==XK_Page_Up||sym==XK_KP_Page_Up)l_move(-L_ROWS);
+ else if(sym==XK_Tab||sym==XK_ISO_Left_Tab){int back=sym==XK_ISO_Left_Tab||shift;l_mode=(l_mode+(back?IL_MODES-1:1))%IL_MODES;l_send_query();render_popup();}
+ else if(sym==XK_BackSpace){if(ctrl)il_utf8_pop_word(l_query);else il_utf8_pop(l_query);edited=1;}
+ else if(ctrl&&(sym==XK_w||sym==XK_W)){il_utf8_pop_word(l_query);edited=1;}
+ else if(ctrl&&(sym==XK_u||sym==XK_U)){l_query[0]=0;edited=1;}
+ else if(!ctrl&&!other){
+  /* Czech letters are Latin-2 keysyms: il_keysym_ucs() */
+  unsigned long cp=il_keysym_ucs((unsigned long)sym);
+  if(sym>=XK_KP_0&&sym<=XK_KP_9)cp='0'+(unsigned long)(sym-XK_KP_0);
+  if(cp&&il_utf8_put(l_query,sizeof l_query,cp))edited=1;
+ }
+ if(edited){l_armed[0]=0;l_send_query();render_popup();}
+}
+/* ---- 1.9: auto-hide (island.conf skryvani / skryt_klavesa) ---------------
+ * Alt+Space switches between the pinned island (a dock: i3 keeps its row)
+ * and an auto-hidden one: the bars become override-redirect windows without
+ * a reserved row, so windows get the whole screen. The island comes over
+ * them while the pointer touches the top edge, stays while the pointer is
+ * on it or a panel is open, and goes 0.5 s after the pointer leaves. A
+ * window that wants attention shows it for 4 s; a notice keeps it shown. */
+static unsigned ah_key_mods;static KeyCode ah_key_code;
+static void ah_apply(int on){
+ overlay_bar=on;close_panel();
+ for(int i=0;i<nmon;i++){Monitor *m=&mon[i];
+  if(m->bar){XDestroyWindow(dpy,m->bar);m->bar=0;}
+  m->peek=0;m->peek_leave=m->peek_until=0;
+  m->bar=create_window(m->x,m->y,m->w,m->height,1);m->mapped=!on;}
+ update_state();
+}
+static int ah_hotkey(XKeyEvent *ke){
+ unsigned st=ke->state&(ShiftMask|ControlMask|Mod1Mask|Mod4Mask);
+ if(!ah_key_code||ke->keycode!=ah_key_code||st!=ah_key_mods)return 0;
+ ah_apply(!overlay_bar);return 1;
+}
+static void ah_peek(Monitor *m,int on){
+ if(m->peek==on)return;
+ m->peek=on;m->peek_leave=0;if(!on)m->peek_until=0;
+ if(on&&!m->full&&!m->mapped){XMapRaised(dpy,m->bar);m->mapped=1;render_bars();}
+ else if(!on&&m->mapped){XUnmapWindow(dpy,m->bar);m->mapped=0;}
+ render_corner(m);XFlush(dpy); /* 1.10 */
+}
+/* every ~100 ms while auto-hidden */
+static void ah_tick(void){
+ Window r,c;int x=-1,y=-1,wx,wy;unsigned mask;unsigned long now=now_ms();
+ if(ah_conf_seen!=conf.autohide&&conf_ready){ah_conf_seen=conf.autohide;if(overlay_bar!=conf.autohide)ah_apply(conf.autohide);}
+ if(!overlay_bar)return;
+ XQueryPointer(dpy,root,&r,&c,&x,&y,&wx,&wy,&mask);
+ for(int i=0;i<nmon;i++){Monitor *m=&mon[i];int inx=x>=m->x&&x<m->x+m->w,keep;
+  if(m->urgent&~m->urg_seen)m->peek_until=now+4000; /* attention */
+  m->urg_seen=m->urgent;
+  if(m->active_tag!=m->tag_seen){if(m->tag_seen&&m->active_tag&&now+1500>m->peek_until)m->peek_until=now+1500;m->tag_seen=m->active_tag;} /* 1.9.1: switch */
+  if(m->full){ah_peek(m,0);continue;}
+  if(!m->peek){if((inx&&y<=m->y)||m->peek_until>now||(panel&&chosen_mon==i))ah_peek(m,1);continue;}
+  keep=0; /* 1.10.1: only the capsules (+8 px) keep it out, not the whole row */
+  if(y>=m->y&&y<m->y+m->height+8)for(int c=0;c<ISLAND_CAPS;c++)if(m->cap_w[c]>0&&x>=m->x+m->cap_x[c]-8&&x<m->x+m->cap_x[c]+m->cap_w[c]+8)keep=1;
+  (void)inx;keep=keep||(panel&&chosen_mon==i)||m->peek_until>now;
+  if(keep)m->peek_leave=0;
+  else if(!m->peek_leave)m->peek_leave=now;
+  else if(now-m->peek_leave>=500)ah_peek(m,0);}
+}
+/* Overlay bars take clicks only on the capsules, not the whole row. */
+static void bar_input_shape(Monitor *m){
+#ifdef HAVE_XSHAPE
+ XRectangle r[ISLAND_CAPS];int n=0;
+ if(!overlay_bar){XShapeCombineMask(dpy,m->bar,ShapeInput,0,0,None,ShapeSet);return;}
+ for(int c=0;c<ISLAND_CAPS;c++)if(m->cap_w[c]>0)r[n++]=(XRectangle){(short)m->cap_x[c],0,(unsigned short)m->cap_w[c],(unsigned short)m->height};
+ XShapeCombineRectangles(dpy,m->bar,ShapeInput,0,0,r,n,ShapeSet,Unsorted);
+#else
+ (void)m;
+#endif
+}
+/* ---- 2.0: live activities ---------------------------------------------------
+ * The folded capsule stays small (workspaces + time) and widens by itself
+ * for a moment when something happens, in front of the workspaces (the
+ * weather steps aside meanwhile): a new song (3 s, from playerctl), an
+ * event of today's Google calendar 10 min ahead (10 s), a window that wants
+ * attention (5 s). Stronger replaces weaker, never the other way round:
+ * attention > calendar > song. An auto-hidden island comes out for it. */
+enum{LIVE_NONE,LIVE_MUSIC,LIVE_CAL,LIVE_URG};
+static int live_kind=0;
+static int live_on(int mi){return live_kind&&live_until>now_ms()&&mi==chosen_mon;}
+static void live_show(int kind,int secs,const char *text){
+ unsigned long now=now_ms();
+ if(caffeine_state==1)return; /* caffeine = no island notices */
+ if(live_until>now&&live_kind>kind)return;
+ live_kind=kind;safe_copy(live_text,sizeof live_text,text);live_until=now+(unsigned long)secs*1000UL;
+ if(overlay_bar&&chosen_mon>=0&&chosen_mon<nmon){Monitor *m=&mon[chosen_mon];if(m->peek_until<live_until)m->peek_until=live_until;ah_peek(m,1);}
+ render_bars();
+}
+static unsigned live_icon(void){return live_kind==LIVE_MUSIC?0xf001:live_kind==LIVE_CAL?0xf073:0x25cf;}
+static int live_icon_w(int h){
+#ifdef HAVE_XFT
+ XftFont *fn=tg_font_for(h,live_icon(),0);XGlyphInfo e;FcChar32 ch=live_icon();
+ if(fn){XftTextExtents32(dpy,fn,&ch,1,&e);return e.width>e.xOff?e.width:e.xOff;}
+#endif
+ return h/4;
+}
+static void live_fit(char *out,size_t cap,const char *text,int max){
+ size_t n;safe_copy(out,cap,text);if(text_width(out,0)<=max)return;
+ n=strlen(out);
+ while(n>0){
+  do{n--;}while(n>0&&((unsigned char)out[n]&0xc0)==0x80);
+  if(n+4>cap)continue;
+  memcpy(out+n,"\xe2\x80\xa6",4);
+  if(text_width(out,0)<=max)return;}
+ out[0]=0;
+}
+static void live_draw(Pixmap pix,int x,const BarFrame *f,int ty){
+ int h=f->h,iw=live_icon_w(h);unsigned long col=live_kind==LIVE_URG?RED:0xfffe8019UL;
+#ifdef HAVE_XFT
+ XftFont *fn=tg_font_for(h,live_icon(),0);
+ if(fn&&xdraw){XGlyphInfo e;XftColor xc;FcChar32 ch=live_icon();XftTextExtents32(dpy,fn,&ch,1,&e);
+  xc.pixel=0;xc.color.red=(unsigned short)(((col>>16)&255)*257);xc.color.green=(unsigned short)(((col>>8)&255)*257);
+  xc.color.blue=(unsigned short)((col&255)*257);xc.color.alpha=65535;
+  XftDrawString32(xdraw,&xc,fn,x+e.x,(h-(int)e.height)/2+e.y,&ch,1);}
+#else
+ (void)pix;
+#endif
+ textdraw(pix,x+iw+bar_px(7)-4,ty,text_width(f->live,0)+8,f->live,INK,0,0);
+}
+static void live_click(void){
+ int kind=live_kind;live_until=0;live_kind=LIVE_NONE;
+ if(kind==LIVE_CAL)start_calendar();
+ else if(kind==LIVE_URG)ipc_command("[urgent=latest] focus");
+ else if(kind==LIVE_MUSIC)spawn_sh("playerctl play-pause >/dev/null 2>&1");
+ render_bars();
+}
+/* playerctl --follow: one line per change, "Playing<TAB>artist - title" */
+static int pl_fd=-1;static pid_t pl_pid=0;static unsigned long pl_next=0;static char pl_last[200],pl_rx[512];static size_t pl_rxn=0;
+static void pl_spawn(void){
+ int fd[2];if(pipe(fd)<0)return;
+ pid_t c=fork();if(c<0){close(fd[0]);close(fd[1]);return;}
+ if(c==0){int null=open("/dev/null",O_RDWR);dup2(fd[1],1);if(null>=0){dup2(null,0);dup2(null,2);}close(fd[0]);close(fd[1]);
+  execlp("playerctl","playerctl","--follow","metadata","--format","{{status}}\t{{artist}}\t{{title}}",(char*)NULL);_exit(127);}
+ close(fd[1]);set_nonblock(fd[0]);pl_fd=fd[0];pl_pid=c;
+}
+static void pl_line(char *l){
+ char *a=strchr(l,'\t'),*t=a?strchr(a+1,'\t'):NULL,text[200];
+ if(!a||!t)return;
+ *a=0;*t=0;
+ if(a[1]&&t[1])snprintf(text,sizeof text,"%s - %s",a+1,t+1);else safe_copy(text,sizeof text,t[1]?t+1:a+1);
+ if(!text[0])return;
+ if(!strcmp(l,"Playing")&&strcmp(text,pl_last))live_show(LIVE_MUSIC,3,text);
+ if(!strcmp(l,"Playing"))safe_copy(pl_last,sizeof pl_last,text);
+}
+static void pl_read(void){
+ char buf[512];ssize_t n=read(pl_fd,buf,sizeof buf);
+ if(n<=0){close(pl_fd);pl_fd=-1;if(pl_pid>0)waitpid(pl_pid,NULL,WNOHANG);pl_pid=0;pl_next=now_ms()+30000;return;}
+ for(ssize_t i=0;i<n;i++){if(buf[i]=='\n'){pl_rx[pl_rxn]=0;pl_line(pl_rx);pl_rxn=0;}else if(pl_rxn<sizeof pl_rx-1)pl_rx[pl_rxn++]=buf[i];}
+}
+/* Today's events from Google, fetched in the background every 10 min while
+ * no calendar panel is open; only a reply for today is kept. */
+static struct{int min,told;char title[120];} today_ev[24];static int today_n=0;static char today_date[11];static unsigned long today_next=0;
+static void today_key(char out[11]){time_t w=time(NULL);struct tm t;localtime_r(&w,&t);strftime(out,11,"%Y-%m-%d",&t);}
+static void today_take(const char *date){
+ char today[11];today_key(today);if(!date||strcmp(date,today))return;
+ if(strcmp(today_date,today)){today_n=0;safe_copy(today_date,sizeof today_date,today);}
+ int n=0,told[24]={0};char titles[24][120];
+ for(int i=0;i<today_n;i++){told[i]=today_ev[i].told;safe_copy(titles[i],sizeof titles[i],today_ev[i].title);}
+ for(int i=0;i<nev&&n<24;i++){int hh,mm;if(sscanf(ev[i].start,"%d:%d",&hh,&mm)!=2)continue;
+  today_ev[n].min=hh*60+mm;today_ev[n].told=0;safe_copy(today_ev[n].title,sizeof today_ev[n].title,ev[i].title);
+  for(int k=0;k<today_n;k++)if(told[k]&&!strcmp(titles[k],today_ev[n].title))today_ev[n].told=1;
+  n++;}
+ today_n=n;
+}
+static void live_tick(void){
+ static int urg_was[MAX_MON];unsigned long now=now_ms();
+ if(live_until&&now>=live_until){live_until=0;live_kind=LIVE_NONE;render_bars();}
+ for(int i=0;i<nmon;i++){if(mon[i].urgent&~urg_was[i])live_show(LIVE_URG,5,urg_name[0]?urg_name:"Okno chce pozornost");urg_was[i]=mon[i].urgent;}
+ if(pl_fd<0&&now>=pl_next){pl_next=now+30000;pl_spawn();}
+ if(now>=today_next){today_next=now+600000UL;
+  if(google_status!=3&&panel!=1&&panel!=6&&panel!=7&&helper>=0){char cmd[40];today_key(google_date);snprintf(cmd,sizeof cmd,"C|GCAL|DAY|%s",google_date);helper_command(cmd);}}
+ {time_t w=time(NULL);struct tm t;char today[11];localtime_r(&w,&t);today_key(today);int nowmin=t.tm_hour*60+t.tm_min;
+  if(!strcmp(today,today_date))for(int i=0;i<today_n;i++){int left=today_ev[i].min-nowmin;
+   if(!today_ev[i].told&&left>0&&left<=10){char text[160];today_ev[i].told=1;snprintf(text,sizeof text,"za %d min: %s",left,today_ev[i].title);live_show(LIVE_CAL,10,text);}}}
+}
+/* Alt+Space (island.conf [launcher] key) and the optional clients key. */
+static int l_hotkey(XKeyEvent *ke){
+ unsigned st=ke->state&(ShiftMask|ControlMask|Mod1Mask|Mod4Mask);
+ if(l_key_code&&ke->keycode==l_key_code&&st==l_key_mods){l_toggle(IL_MODE_ALL);return 1;}
+ if(l_clients_code&&ke->keycode==l_clients_code&&st==l_clients_mods){l_toggle(IL_MODE_CLIENTS);return 1;}
+ return 0;
+}
+static int l_parse_key(const char *spec,unsigned *mods,KeyCode *code){
+ char b[48],*p,*next;*mods=0;*code=0;safe_copy(b,sizeof b,spec);if(!b[0])return 0;
+ for(p=b;p;p=next){next=strchr(p,'+');if(next)*next++=0;
+  for(char *q=p;*q;q++)*q=(char)tolower((unsigned char)*q);
+  if(!next){KeySym ks=XStringToKeysym(p);if(ks==NoSymbol&&strlen(p)==1)ks=(KeySym)(unsigned char)p[0];
+   if(ks==NoSymbol)return 0;
+   *code=XKeysymToKeycode(dpy,ks);return *code!=0;}
+  if(!strcmp(p,"alt")||!strcmp(p,"mod1"))*mods|=Mod1Mask;
+  else if(!strcmp(p,"super")||!strcmp(p,"mod4")||!strcmp(p,"win"))*mods|=Mod4Mask;
+  else if(!strcmp(p,"ctrl")||!strcmp(p,"control"))*mods|=ControlMask;
+  else if(!strcmp(p,"shift"))*mods|=ShiftMask;
+  else return 0;}
+ return 0;
+}
+static int l_grab_failed=0,ah_grab_failed=0;
+static int l_xerror(Display *d,XErrorEvent *e){(void)d;if(e->error_code==BadAccess)l_grab_failed=1;return 0;}
+static void l_grab(unsigned mods,KeyCode code,int on){
+ static const unsigned locks[4]={0,LockMask,Mod2Mask,LockMask|Mod2Mask};
+ if(!code)return;
+ for(int i=0;i<4;i++){if(on)XGrabKey(dpy,code,mods|locks[i],root,True,GrabModeAsync,GrabModeAsync);else XUngrabKey(dpy,code,mods|locks[i],root);}
+}
+static void l_grab_keys(void){
+ if(!dpy)return;
+ l_grab(l_key_mods,l_key_code,0);l_grab(l_clients_mods,l_clients_code,0);
+ l_grab(ah_key_mods,ah_key_code,0); /* 1.9: skryt_klavesa */
+ if(!l_parse_key(conf.hide_key,&ah_key_mods,&ah_key_code))ah_key_code=0;
+ l_parse_key(conf.key,&l_key_mods,&l_key_code);l_parse_key(conf.clients_key,&l_clients_mods,&l_clients_code);
+ XSync(dpy,False);l_grab_failed=0;
+ int (*old)(Display*,XErrorEvent*)=XSetErrorHandler(l_xerror);
+ l_grab(l_key_mods,l_key_code,1);l_grab(l_clients_mods,l_clients_code,1);XSync(dpy,False);
+ {int lf=l_grab_failed;l_grab_failed=0;l_grab(ah_key_mods,ah_key_code,1);XSync(dpy,False); /* 1.9 */
+  if(l_grab_failed){ah_grab_failed=1;fprintf(stderr,"i3-island: zkratku schování (%s) už používá jiný program (i3 config?)\n",conf.hide_key);}l_grab_failed=lf;}
+ XSetErrorHandler(old);
+ if(l_grab_failed)fprintf(stderr,"i3-island: zkratku spouštěče (%s) už používá jiný program (i3 config?)\n",conf.key);
+}
+/* ---- look (1.0.27): pill for y/t/m/k, mode chips, two-line rows with a
+ * tinted icon tile, height follows the number of rows ---- */
+#ifdef HAVE_XFT
+static XftFont *l_font(int big){XftFont *f=big?xft_medium:xft_small;return f?f:active_xft(0);}
+static int l_w(XftFont *f,const char *s){XGlyphInfo e;if(!f||!s||!*s)return 0;XftTextExtentsUtf8(dpy,f,(const FcChar8*)s,(int)strlen(s),&e);return e.xOff;}
+#endif
+/* Text in a box, cut with "…"; big = name/query font, else small. */
+static void l_draw(Pixmap pix,int big,int x,int y,int w,int h,const char *s,unsigned long col,int right){
+ if(!s||!*s||w<8)return;
+#ifdef HAVE_XFT
+ XftFont *f=l_font(big);
+ if(f&&xdraw){
+  char out[400];safe_copy(out,sizeof out,s);
+  if(l_w(f,out)>w){size_t n=strlen(out);const char *dots="…";
+   while(n){do{--n;}while(n>0&&((unsigned char)out[n]&0xc0)==0x80);out[n]=0;
+    char probe[410];snprintf(probe,sizeof probe,"%s%s",out,dots);if(l_w(f,probe)<=w){safe_copy(out,sizeof out,probe);break;}}}
+  int tw=l_w(f,out),px=right?x+w-tw:x;
+  XRenderColor rc={(unsigned short)(((col>>16)&255)*257),(unsigned short)(((col>>8)&255)*257),(unsigned short)((col&255)*257),65535};
+  XftColor xc;if(XftColorAllocValue(dpy,visual,cmap,&rc,&xc)){XftDrawStringUtf8(xdraw,&xc,f,px,y+(h-(f->ascent+f->descent))/2+f->ascent,(const FcChar8*)out,(int)strlen(out));XftColorFree(dpy,visual,cmap,&xc);}
+  return;}
+#endif
+ (void)big;char out[400];fit_title(s,w,out,sizeof out);int tw=text_width(out,0);
+ textdraw(pix,(right?x+w-tw-5:x)-4,y+(h-18)/2,tw+12,out,col,0,0);
+}
+static int l_textw(int big,const char *s){
+#ifdef HAVE_XFT
+ if(xdraw||l_font(big))return l_w(l_font(big),s);
+#endif
+ (void)big;return text_width(s,0);
+}
+static void l_glyph(Pixmap pix,int x,int y,int w,int h,const char *g,unsigned long col,char kind){
+#ifdef HAVE_XFT
+ int large=draw_scale?1:0;
+ if(!l_icon_tried[large]){l_icon_tried[large]=1;l_icon_font[large]=find_tag_font(0xf135,large?17:15);}
+ XftFont *f=l_icon_font[large];
+ if(f&&xdraw){XGlyphInfo e;XftTextExtentsUtf8(dpy,f,(const FcChar8*)g,(int)strlen(g),&e);
+  XRenderColor rc={(unsigned short)(((col>>16)&255)*257),(unsigned short)(((col>>8)&255)*257),(unsigned short)((col&255)*257),65535};
+  XftColor xc;if(XftColorAllocValue(dpy,visual,cmap,&rc,&xc)){XftDrawStringUtf8(xdraw,&xc,f,x+(w-e.xOff)/2,y+(h-f->height)/2+f->ascent,(const FcChar8*)g,(int)strlen(g));XftColorFree(dpy,visual,cmap,&xc);}
+  return;}
+#endif
+ char fb[2]={kind=='='?'=':kind=='>'?'>':'*',0};l_draw(pix,1,x,y,w,h,fb,col,0);(void)g;
+}
+#define L_PURPLE 0xffd3869bUL
+/* Tile tint + glyph colour per row kind. */
+static void l_style(const LRow *r,unsigned long *tile,unsigned long *ink){
+ int power=!strcmp(r->key,"act:vypnout")||!strcmp(r->key,"act:restart")||!strcmp(r->key,"act:odhlasit")||!strcmp(r->key,"act:uspat");
+ switch(power?'P':r->kind){
+ case 'a':case 'k':case 'M':*tile=0xff4f401aUL;*ink=GOLD;break;
+ case 'w':case 'x':case 'g':case 'W':*tile=0xff2a3c3fUL;*ink=BLUE;break;
+ case '=':case '>':*tile=0xff363f1cUL;*ink=GREEN;break;
+ case 'v':case 'Y':case 'P':*tile=0xff52221fUL;*ink=RED;break;
+ case 'T':*tile=0xff452e4fUL;*ink=L_PURPLE;break;
+ default:*tile=0xff3f3b38UL;*ink=MUTED;
+ }
+}
+static const char *l_hint(const LRow *r){
+ switch(r->kind){
+ case 'Y':return !strcmp(r->key,"ytwait")?"čekám na výsledky":!strcmp(r->key,"ytnone")?"napiš hledaný text a dej Enter":"Enter hledat na YouTube";
+ case 'v':return "Enter otevřít v prohlížeči · Shift+Enter přehrát v mpv";
+ case 'T':case 'M':case 'W':return "Enter otevřít v prohlížeči";
+ case 'w':return "Enter přepnout";
+ case 'k':return "Enter ranger · Shift+Enter správce souborů";
+ case 'f':return "Enter otevřít · Shift+Enter složka";
+ case '=':return "Enter zkopírovat";
+ case '>':case 'c':return "Enter spustit · Shift+Enter v terminálu";
+ case 'x':return "Enter provést";
+ case 'g':return "Enter otevřít okno vyhledávače";
+ default:return "Enter spustit · Shift+Enter nové okno";
+ }
+}
+static const char *const l_chips[]={"Vše","Aplikace","Okna","Klienti","Soubory","YouTube","Twitch","Filmy"};
+#define L_NCHIPS 8
+static int l_chip_x0[L_NCHIPS],l_chip_x1[L_NCHIPS];
+static int l_chip_active(int i){
+ int svc=il_service(l_query,NULL);
+ if(svc==IL_SVC_YT||svc==IL_SVC_TW||svc==IL_SVC_MK)return i==4+svc;
+ if(svc==IL_SVC_KL)return i==IL_MODE_CLIENTS;
+ return i==l_mode;
+}
+static void l_render(Pixmap pix,int w){
+ char line[200];const char *rest=l_query;int svc=il_service(l_query,&rest),qx=26,x;
+ int rows=l_n<L_ROWS?l_n:L_ROWS;
+ /* search field */
+ roundrect(pix,14,L_FIELD_Y,w-28,L_FIELD_H,11,BG2);
+ if(svc!=IL_SVC_NONE){
+  static const unsigned long tint[IL_SVCS]={0,0xff9d0006UL,0xff6c3ea8UL,0xff8f6a14UL,0xff456a70UL};
+  int pw=l_textw(0,il_svc_names[svc])+20;
+  roundrect(pix,qx,L_FIELD_Y+9,pw,L_FIELD_H-18,8,tint[svc]);
+  l_draw(pix,0,qx+10,L_FIELD_Y+9,pw-20,L_FIELD_H-18,il_svc_names[svc],INK,0);
+  qx+=pw+10;
+ }else{l_glyph(pix,qx-4,L_FIELD_Y,28,L_FIELD_H,"",GOLD,'?');qx+=30;rest=l_query;}
+ {int room=w-30-qx,tw=l_textw(1,rest),cursor_x;
+  if(*rest){
+   if(tw<=room){l_draw(pix,1,qx,L_FIELD_Y,room,L_FIELD_H,rest,INK,0);cursor_x=qx+tw+2;}
+   else{const char *p=rest;while(*p&&l_textw(1,p)>room){p++;while(((unsigned char)*p&0xc0)==0x80)p++;}
+    l_draw(pix,1,qx,L_FIELD_Y,room,L_FIELD_H,p,INK,0);cursor_x=qx+l_textw(1,p)+2;}
+  }else{
+   l_draw(pix,1,qx,L_FIELD_Y,room,L_FIELD_H,svc==IL_SVC_YT?"Co hledat na YouTube…":svc==IL_SVC_TW?"Kanál nebo co hledat na Twitchi…":
+    svc==IL_SVC_MK?"Seriál, např. futurama s02e02…":svc==IL_SVC_KL||l_mode==IL_MODE_CLIENTS?"Klientská složka…":"Hledat programy, okna, soubory…",MUTED,0);
+   cursor_x=qx-3;}
+  fill(pix,cursor_x,L_FIELD_Y+12,2,L_FIELD_H-24,GOLD);}
+ /* chips */
+ x=16;int i;
+ for(i=0;i<L_NCHIPS;i++){
+  int cw=l_textw(0,l_chips[i])+18,on=l_chip_active(i);
+  if(i==5){fill(pix,x+2,L_CHIP_Y+6,1,L_CHIP_H-12,0xff504945UL);x+=8;}
+  if(x+cw>w-16)break;
+  if(on)roundrect(pix,x,L_CHIP_Y,cw,L_CHIP_H,8,0xff504521UL);
+  l_draw(pix,0,x+9,L_CHIP_Y,cw-18,L_CHIP_H,l_chips[i],on?INK:MUTED,0);
+  l_chip_x0[i]=x;l_chip_x1[i]=x+cw;x+=cw+4;
+ }
+ for(;i<L_NCHIPS;i++)l_chip_x0[i]=l_chip_x1[i]=0;
+ /* rows: tinted icon tile, name, detail below */
+ for(i=0;i<rows;i++){
+  LRow *r=&l_rows[l_top+i];int y=L_ROW_Y+i*L_ROW_H;unsigned long tile,ink;
+  int armed=!strcmp(l_armed,r->key)&&now_ms()<=l_armed_until;
+  l_style(r,&tile,&ink);
+  if(l_top+i==l_sel)roundrect(pix,12,y+2,w-24,L_ROW_H-4,11,0xff504521UL);
+  roundrect(pix,22,y+9,34,34,9,tile);
+  l_glyph(pix,22,y+9,34,34,r->glyph,ink,r->kind);
+  l_draw(pix,1,68,y+5,w-68-22,22,r->name,INK,0);
+  l_draw(pix,0,68,y+27,w-68-22,19,armed?"Opravdu? Stiskni Enter znovu":r->detail,armed?RED:MUTED,0);
+ }
+ if(!l_n)l_draw(pix,0,26,L_ROW_Y,w-52,L_ROW_H,l_note[0]?l_note:l_shown<0?"Hledám…":rest[0]?"Nic nenalezeno":"Začni psát",MUTED,0);
+ /* footer */
+ {int fy=L_ROW_Y+(rows>0?rows:1)*L_ROW_H+6;
+  fill(pix,18,fy-3,w-36,1,0xff504945UL);
+  if(l_note[0]&&l_n)safe_copy(line,sizeof line,l_note);
+  else if(l_n&&l_total>1)snprintf(line,sizeof line,"%d/%d · %s",l_sel+1,l_total,l_hint(&l_rows[l_sel]));
+  else if(l_n)safe_copy(line,sizeof line,l_hint(&l_rows[l_sel]));
+  else safe_copy(line,sizeof line,"Esc zavřít");
+  if(l_query[0])l_draw(pix,0,18,fy,w-36,26,line,MUTED,0);
+  else{l_draw(pix,0,18,fy,(w-36)/2,26,line,MUTED,0);l_draw(pix,0,18+(w-36)/2,fy,(w-36)/2,26,"y YouTube · t Twitch · m Filmy · k Klienti",MUTED,1);}
+ }
+}
+/* Popup height for the current rows; the window follows it. */
+static int l_height(void){int rows=l_n<L_ROWS?l_n:L_ROWS;if(rows<1)rows=1;return L_ROW_Y+rows*L_ROW_H+L_FOOT;}
+static void l_resize(void){
+ if(panel!=12||chosen_mon<0||chosen_mon>=nmon)return;
+ Monitor *m=&mon[chosen_mon];
+ if(m->pop)XResizeWindow(dpy,m->pop,(unsigned)popup_w(m),(unsigned)l_height());
+}
+/* Prefix for a service chip: replaces any prefix already typed. */
+static void l_set_prefix(const char *prefix){
+ const char *rest=l_query;char q[IL_QUERY_MAX];
+ if(il_service(l_query,&rest)==IL_SVC_NONE)rest=l_query;
+ snprintf(q,sizeof q,"%s%s",prefix,rest);safe_copy(l_query,sizeof l_query,q);
+}
+static void l_click(int x,int y,int button,unsigned state){
+ if(button==4||button==5){int max_top=l_n>L_ROWS?l_n-L_ROWS:0;l_top+=button==5?1:-1;if(l_top<0)l_top=0;if(l_top>max_top)l_top=max_top;
+  if(l_sel<l_top)l_sel=l_top;
+  if(l_sel>l_top+L_ROWS-1)l_sel=l_top+L_ROWS-1;
+  render_popup();return;}
+ if(button!=1)return;
+ if(y>=L_CHIP_Y&&y<L_CHIP_Y+L_CHIP_H){
+  for(int i=0;i<L_NCHIPS;i++)if(x>=l_chip_x0[i]&&x<l_chip_x1[i]){
+   if(i<5){l_set_prefix("");l_mode=i;}else l_set_prefix(i==5?"y ":i==6?"t ":"m ");
+   l_send_query();render_popup();break;}
+ }
+ else if(y>=L_ROW_Y&&y<L_ROW_Y+L_ROWS*L_ROW_H){int idx=l_top+(y-L_ROW_Y)/L_ROW_H;if(idx<l_n){l_sel=idx;l_activate(idx,(state&ShiftMask)!=0);}}
+}
 static void timer_restart(void){helper_command("C|RESTART");timer_state=1;timer_phase=0;if(timer_mode==3)timer_remaining=timer_total;else{timer_total=50*60;timer_remaining=timer_total;}render_popup();}
 static void pop_click(int x,int y,int button){if(!panel)return;Monitor *m=&mon[chosen_mon];int w=popup_w(m);int bw3=(w-54)/3;if(button==4||button==5){if(panel==6&&nev>5){scroll+=button==5?1:-1;if(scroll<0)scroll=0;if(scroll>nev-5)scroll=nev-5;render_popup();}else if(panel==7&&ncals>6){scroll+=button==5?1:-1;if(scroll<0)scroll=0;if(scroll>ncals-6)scroll=ncals-6;render_popup();}return;}
  if(button!=1)return;
@@ -1008,6 +1995,13 @@ static void pop_click(int x,int y,int button){if(!panel)return;Monitor *m=&mon[c
 }
 /* A single capsule button controls all subviews of its popup family.
  * Clicking that same button again must close the popup, not recreate it. */
+/* 1.1: wheel over the capsule walks through the workspaces of the monitor. */
+static void bar_cycle_ws(Monitor *m,int dir){
+ int cur=m->active_tag>0?m->active_tag:1;
+ for(int k=1;k<=9;k++){int t=((cur-1+dir*k)%9+9)%9+1;
+  if(m->work[t]){char cmd[64];if(panel)close_panel();snprintf(cmd,sizeof cmd,"workspace number %d",t);ipc_command(cmd);return;}}
+}
+static void spawn_sh(const char *cmd){pid_t c=fork();if(c==0){setsid();execl("/bin/sh","sh","-c",cmd,(char*)NULL);_exit(127);}}
 static int popup_family(int p){
  if(p==1||p==6||p==7)return 1; /* month / day / calendars */
  if(p==2)return 2;             /* forecast */
@@ -1016,12 +2010,20 @@ static int popup_family(int p){
  return 0;
 }
 static void bar_click(Monitor *m,int x,int button){
+ if(conf.single&&(button==4||button==5)){bar_cycle_ws(m,button==5?1:-1);return;}
+ if(conf.single&&button==2){spawn_sh("playerctl play-pause >/dev/null 2>&1");return;}
  if(button!=1&&button!=3)return;
- int idx=(int)(m-mon);
+ int idx=(int)(m-mon),id=-1;
+ /* 1.0.25: find the module under the pointer (island.conf decides where). */
+ for(int c=0;c<ISLAND_CAPS&&id<0;c++){
+  if(!m->cap_w[c]||x<m->cap_x[c]||x>=m->cap_x[c]+m->cap_w[c])continue;
+  for(int k=0;k<m->nlay[c];k++)
+   if(m->item_w[c][k]&&x>=m->item_x[c][k]&&x<m->item_x[c][k]+m->item_w[c][k]){id=m->lay[c][k];break;}
+ }
  /* Cycle the *actual* layout via i3, not a possibly stale label.
   * Right click reflows existing split containers, rather than merely marking
   * the next new window's split orientation. */
- if(x>=m->layout_x&&x<m->layout_x+m->layout_w){
+ if(id==IM_LAYOUT){
   if(panel)close_panel();
   if(m->active_tag>0&&idx!=chosen_mon){
    char target[64];snprintf(target,sizeof target,"workspace number %d",m->active_tag);
@@ -1036,38 +2038,49 @@ static void bar_click(Monitor *m,int x,int button){
  int opened_family=idx==chosen_mon?popup_family(panel):0;
  if(idx!=chosen_mon&&panel)close_panel();
  chosen_mon=idx;
- for(int j=1;j<=9;j++)if(m->tag_w[j]&&x>=m->tag_x[j]&&x<m->tag_x[j]+m->tag_w[j]){
-  if(panel)close_panel();
-  char cmd[80];snprintf(cmd,sizeof cmd,"workspace number %d",j);
-  ipc_command(cmd);return;
- }
- for(int k=0;k<3;k++)if(m->meter_w[k]&&x>=m->meter_x[k]&&x<m->meter_x[k]+m->meter_w[k]){
-  int p=11-k; /* NET 11, CPU 10, RAM 9 */
+ switch(id){
+ case ID_DOTS: /* 1.4: a click on a cat (or glyph) opens its workspace */
+ case ID_NUMS:
+ case IM_TAGS:
+  for(int j=1;j<=9;j++)if(m->tag_w[j]&&x>=m->tag_x[j]&&x<m->tag_x[j]+m->tag_w[j]){
+   if(panel)close_panel();
+   char cmd[80];snprintf(cmd,sizeof cmd,"workspace number %d",j);
+   ipc_command(cmd);return;
+  }
+  break;
+ case IM_NET:case IM_CPU:case IM_RAM:{
+  int p=id==IM_NET?11:id==IM_CPU?10:9;
   if(opened_family==popup_family(p))close_panel();else open_panel(p);
-  render_bars();return;
- }
- if(x>=m->clock_x){if(opened_family==1)close_panel();else start_calendar();return;}
- if(x>=m->notes_x&&x<m->notes_x+m->notes_w){
+  render_bars();return;}
+ case ID_LIVE:live_click();return;
+ case IM_BATTERY:case IM_DATE:case IM_TIME:case ID_WDAY:case ID_BATSEG:case ID_CLOCK:
+  if(opened_family==1)close_panel();else start_calendar();
+  return;
+ case IM_NOTES:
   if(panel)close_panel();
   launch_quick_notes(m);
   return;
- }
- if(x>=m->timer_x-7&&x<m->notes_x){if(opened_family==3)close_panel();else open_panel(timer_state?4:3);return;}
- if(x>=m->caffeine_x&&x<m->caffeine_x+m->caffeine_w){
+ case IM_TIMER:
+  if(opened_family==3)close_panel();else open_panel(timer_state?4:3);
+  return;
+ case IM_CAFFEINE:
   if(caffeine_state!=2){helper_command("C|CAFFEINE|TOGGLE");}
   return;
+ case IM_WEATHER:
+  if(opened_family==2)close_panel();else open_panel(2);
+  return;
  }
- if(x>=m->weather_x&&x<m->caffeine_x){if(opened_family==2)close_panel();else open_panel(2);return;}
  /* Clicking non-interactive space also dismisses an expanded panel. */
  if(panel)close_panel();
 }
-static void key_event(XKeyEvent *ke){if(panel!=5)return;KeySym sym=NoSymbol;char str[64];int n=XLookupString(ke,str,sizeof str,&sym,NULL);if(sym==XK_Escape){open_panel(3);return;}if(sym==XK_Return||sym==XK_KP_Enter){int val=atoi(input_minutes);if(val>=1&&val<=720)timer_click(val);return;}
+static void key_event(XKeyEvent *ke){if(panel==12){l_key(ke);return;}if(ah_hotkey(ke))return;if(l_hotkey(ke))return;if(panel!=5)return;KeySym sym=NoSymbol;char str[64];int n=XLookupString(ke,str,sizeof str,&sym,NULL);if(sym==XK_Escape){open_panel(3);return;}if(sym==XK_Return||sym==XK_KP_Enter){int val=atoi(input_minutes);if(val>=1&&val<=720)timer_click(val);return;}
  int len=strlen(input_minutes);if(sym==XK_BackSpace){if(len)input_minutes[len-1]=0;render_popup();return;}
  /* XLookupString handles active CZ layout and Shift, plus keypad digits. */
  for(int i=0;i<n;i++){if(str[i]>='0'&&str[i]<='9'&&len<3){input_minutes[len++]=str[i];input_minutes[len]=0;}}
  if(sym>=XK_KP_0&&sym<=XK_KP_9&&n==0&&len<3){input_minutes[len++]=(char)('0'+sym-XK_KP_0);input_minutes[len]=0;}render_popup();}
 static void decode(char *dest,size_t cap,const char *src){size_t n=0;for(size_t i=0;src&&src[i]&&n+1<cap;i++){if(src[i]=='%'&&src[i+1]&&src[i+2]){if(src[i+1]=='7'&&src[i+2]=='C'){dest[n++]='|';i+=2;continue;}if(src[i+1]=='2'&&src[i+2]=='5'){dest[n++]='%';i+=2;continue;}}dest[n++]=src[i];}dest[n]=0;}
 static void protocol_line(const char *src){char copy[8192];snprintf(copy,sizeof copy,"%s",src);
+ if(!strncmp(copy,"A|",2)){l_line(copy+2);return;} /* launcher results (1.0.26) */
  if(!strncmp(copy,"T|",2)){
   int t=0,rem=0,total=0,mode=0,phase=0;
   unsigned long long dw=0,db=0,aw=0,ab=0;
@@ -1090,6 +2103,9 @@ static void protocol_line(const char *src){char copy[8192];snprintf(copy,sizeof 
    return;
  }
  if(!strncmp(copy,"S|",2)){sound_on=atoi(copy+2)!=0;if(panel==3)render_popup();return;}
+ /* K|RELOAD: island.conf changed (the helper watches it and reports
+  * mistakes). A panel of a module that moved would hang in the wrong place. */
+ if(!strncmp(copy,"K|",2)){if(panel&&panel!=12)close_panel();island_conf_read();render_bars();return;}
  /* Rings (1.0.24): repaint the bar only when a ring moved by a whole
   * percent; an open details panel repaints on every sample. */
  if(!strncmp(copy,"R|",2)){ /* R|used%|total|avail|cache|swaptotal|swapfree (kB) */
@@ -1138,7 +2154,10 @@ static void protocol_line(const char *src){char copy[8192];snprintf(copy,sizeof 
  if(!strncmp(copy,"B|",2)){int b,p;if(sscanf(copy+2,"%d|%d",&b,&p)==2){battery_pct=b;battery_charging=p;render_bars();}return;}
  /* An explicit export result must not be suppressed by an open popup. */
  if(!strncmp(copy,"E|",2)){if(caffeine_state==1)return;safe_copy(notice,sizeof notice,copy+2);notice_until=time(NULL)+6;open_panel(8);return;}
- if(!strncmp(copy,"N|",2)){if(caffeine_state==1)return;int critical,duration;char message[200];if(sscanf(copy+2,"%d|%d|%199[^\n]",&critical,&duration,message)==3){if(!panel||critical){safe_copy(notice,sizeof notice,message);notice_until=time(NULL)+duration;open_panel(8);}}return;}
+ if(!strncmp(copy,"N|",2)){if(caffeine_state==1)return;int critical,duration;char message[200];if(sscanf(copy+2,"%d|%d|%199[^\n]",&critical,&duration,message)==3){
+   /* 1.0.26: the open launcher is never replaced; a critical notice waits */
+   if(panel==12){if(critical){safe_copy(l_pending,sizeof l_pending,message);l_pending_s=duration;}return;}
+   if(!panel||critical){safe_copy(notice,sizeof notice,message);notice_until=time(NULL)+duration;open_panel(8);}}return;}
  if(!strncmp(copy,"W|",2)){
  char *save,*p=strtok_r(copy,"|",&save);
  p=strtok_r(NULL,"|",&save);
@@ -1165,6 +2184,7 @@ static void protocol_line(const char *src){char copy[8192];snprintf(copy,sizeof 
  else if(!strcmp(field[1],"EV")&&k>=7){if(nev<MAX_EV){decode(ev[nev].start,sizeof ev[nev].start,field[2]);decode(ev[nev].end,sizeof ev[nev].end,field[3]);decode(ev[nev].color,sizeof ev[nev].color,field[4]);decode(ev[nev].title,sizeof ev[nev].title,field[5]);decode(ev[nev].location,sizeof ev[nev].location,field[6]);nev++;}}
  else if(!strcmp(field[1],"CAL")&&k>=6){int idx=atoi(field[2]);if(idx>=0&&idx<MAX_CAL){cals[idx].checked=atoi(field[3]);decode(cals[idx].color,sizeof cals[idx].color,field[4]);decode(cals[idx].name,sizeof cals[idx].name,field[5]);if(idx>=ncals)ncals=idx+1;}}
  else if(!strcmp(field[1],"END")&&k>=3){google_status=2;
+  if(!strcmp(field[2],"DAY")&&k>=4)today_take(field[3]); /* 2.0 */
   if(save_pending&&!strcmp(field[2],"LIST")){save_pending=0;open_day();return;}
  }
  else if(!strcmp(field[1],"STALE")){google_status=5;}
@@ -1211,8 +2231,8 @@ static void update_state(void){
   if(tree){refresh_fullscreen(tree,"",0);json_object_put(tree);}
  }
  for(int i=0;i<nmon;i++)if(mon[i].bar){
-  if(mon[i].full){
-   if(panel&&chosen_mon==i)close_panel();
+  if(mon[i].full||(overlay_bar&&!mon[i].peek)){ /* 1.9: auto-hidden */
+   if(mon[i].full&&panel&&chosen_mon==i)close_panel();
    if(mon[i].mapped){XUnmapWindow(dpy,mon[i].bar);mon[i].mapped=0;}
   }else if(!mon[i].mapped){
    XMapRaised(dpy,mon[i].bar);mon[i].mapped=1;
@@ -1231,22 +2251,36 @@ static void connect_events(void){if(i3sub>=0)return;int fd=ipc_connect();if(fd<0
 static void grab_xevent(void){while(XPending(dpy)){XEvent e;XNextEvent(dpy,&e);
  if(e.type==Expose){for(int i=0;i<nmon;i++){if(e.xexpose.window==mon[i].bar){render_bars();break;}if(e.xexpose.window==mon[i].pop){render_popup();break;}}}
  else if(e.type==VisibilityNotify){
+   for(int i=0;i<nmon;i++)if(mon[i].clk&&e.xvisibility.window==mon[i].clk&&e.xvisibility.state!=VisibilityUnobscured)XRaiseWindow(dpy,mon[i].clk); /* 1.10 */
    for(int i=0;i<nmon;i++)if(e.xvisibility.window==mon[i].bar){
     if(debug_mode)fprintf(stderr,"i3-island: visibility %s state=%d full=%d mapped=%d\n",mon[i].name,e.xvisibility.state,mon[i].full,mon[i].mapped);
-    if(preview_mode && !reserve_mode && !mon[i].full && e.xvisibility.state!=VisibilityUnobscured && now_ms()-last_stack_raise>1000){XRaiseWindow(dpy,mon[i].bar);last_stack_raise=now_ms();}
+    if(((preview_mode && !reserve_mode)||overlay_bar) && !mon[i].full && e.xvisibility.state!=VisibilityUnobscured && now_ms()-last_stack_raise>1000){XRaiseWindow(dpy,mon[i].bar);last_stack_raise=now_ms();}
     break;
    }
  }
- else if(e.type==ButtonPress){for(int i=0;i<nmon;i++){if(e.xbutton.window==mon[i].bar){bar_click(&mon[i],e.xbutton.x,e.xbutton.button);break;}if(e.xbutton.window==mon[i].pop){pop_click(e.xbutton.x,e.xbutton.y,e.xbutton.button);break;}}}
+ else if(e.type==ButtonPress){for(int i=0;i<nmon;i++){if(mon[i].clk&&e.xbutton.window==mon[i].clk){mon[i].peek_until=now_ms()+3000;ah_peek(&mon[i],1);break;}if(e.xbutton.window==mon[i].bar){bar_click(&mon[i],e.xbutton.x,e.xbutton.button);break;}if(e.xbutton.window==mon[i].pop){if(panel==12)l_click(e.xbutton.x,e.xbutton.y,(int)e.xbutton.button,e.xbutton.state);else pop_click(e.xbutton.x,e.xbutton.y,e.xbutton.button);break;}}}
  else if(e.type==KeyPress)key_event(&e.xkey);
+ else if(conf.single&&(e.type==MotionNotify||e.type==LeaveNotify)){
+  /* 1.1: pointing at the capsule unfolds it, leaving it folds it back */
+  for(int i=0;i<nmon;i++){Monitor *m=&mon[i];int in=0;
+   if((e.type==MotionNotify?e.xmotion.window:e.xcrossing.window)!=m->bar)continue;
+   if(e.type==MotionNotify){
+    XEvent more;while(XCheckTypedWindowEvent(dpy,m->bar,MotionNotify,&more))e=more;
+    in=m->cap_w[1]&&e.xmotion.x>=m->cap_x[1]&&e.xmotion.x<m->cap_x[1]+m->cap_w[1];
+   }else if(e.xcrossing.mode!=NotifyNormal)break;
+   if(in!=m->expand){m->expand=in;render_bars_only(i);}
+   break;}
+ }
  }}
 static void fonts_setup(void){
 #ifdef HAVE_XFT
- xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=13");
- xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=15");
- xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=18");
- xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=16");
- xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"Commit Mono:size=18");
+ /* 1.1.2: the same font as dwm Island (MesloLGM Nerd Font, 18 px in the
+  * bar like dwm), Commit Mono only when Meslo is missing. */
+ xft_small=XftFontOpenName(dpy,DefaultScreen(dpy),"MesloLGM Nerd Font,Commit Mono:pixelsize=17");
+ xft_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"MesloLGM Nerd Font,Commit Mono:pixelsize=20");
+ xft_large=XftFontOpenName(dpy,DefaultScreen(dpy),"MesloLGM Nerd Font,Commit Mono:pixelsize=24");
+ xft_bar_small=XftFontOpenName(dpy,DefaultScreen(dpy),"MesloLGM Nerd Font,Commit Mono:pixelsize=18");
+ xft_bar_medium=XftFontOpenName(dpy,DefaultScreen(dpy),"MesloLGM Nerd Font,Commit Mono:pixelsize=24");
  for(int scale=0;scale<2;scale++)for(int k=0;k<3;k++){
    tag_fonts[scale][k]=find_tag_font(tag_codepoints[k],scale?22:17);
    if(!tag_fonts[scale][k])fprintf(stderr,
@@ -1275,18 +2309,36 @@ int main(void){setlocale(LC_ALL,"");signal(SIGINT,on_signal);signal(SIGTERM,on_s
  dpy=XOpenDisplay(NULL);if(!dpy){fprintf(stderr,"i3-island: X11 DISPLAY není dostupný\n");return 1;}root=DefaultRootWindow(dpy);choose_visual();Pixmap gcbase=XCreatePixmap(dpy,root,1,1,(unsigned)depth);gc=XCreateGC(dpy,gcbase,0,NULL);XFreePixmap(dpy,gcbase);fonts_setup();socket_listen();connect_events();
  if(nmon==0){fprintf(stderr,"i3-island: nelze načíst výstupy i3 – spouštěj pouze v i3\n");if(lsock>=0){close(lsock);unlink(socket_path);}XCloseDisplay(dpy);return 1;}
  unsigned long last=now_ms(),reconnect=last;static char rx[8192];size_t rxlen=0;
- for(;running;){struct pollfd fds[4];int ct=0,idx_x=ct;fds[ct++]=(struct pollfd){ConnectionNumber(dpy),POLLIN,0};int idx_ipc=-1,idx_listen=-1,idx_helper=-1;
+ for(;running;){struct pollfd fds[5];int ct=0,idx_x=ct,idx_pl=-1;fds[ct++]=(struct pollfd){ConnectionNumber(dpy),POLLIN,0};int idx_ipc=-1,idx_listen=-1,idx_helper=-1;
  if(i3sub>=0){idx_ipc=ct;fds[ct++]=(struct pollfd){i3sub,POLLIN|POLLHUP,0};}
  if(lsock>=0){idx_listen=ct;fds[ct++]=(struct pollfd){lsock,POLLIN,0};}
  if(helper>=0){idx_helper=ct;fds[ct++]=(struct pollfd){helper,POLLIN|POLLHUP,0};}
- poll(fds,ct,timer_state==1?240:900);
+ {int timeout=timer_state==1?240:900;
+  if(morph_until){unsigned long nw=now_ms(),next=morph_frame+15;if(next>morph_until)next=morph_until;timeout=nw>=next?0:(int)(next-nw);}
+  if(blob_wake){unsigned long nw=now_ms();int w=blob_wake>nw?(int)(blob_wake-nw):0;if(w<timeout)timeout=w;} /* 1.5: blink edge */
+  if(overlay_bar&&timeout>100)timeout=100; /* 1.9: watch the top edge */
+  if(kb_until&&timeout>25)timeout=25; /* 1.10.2: keyboard grab pending */
+  if(live_until){unsigned long nw=now_ms();int w=live_until>nw?(int)(live_until-nw):0;if(w<timeout)timeout=w;} /* 2.0 */
+  if(pl_fd>=0){idx_pl=ct;fds[ct++]=(struct pollfd){pl_fd,POLLIN|POLLHUP,0};}
+  poll(fds,ct,timeout);}
  if(fds[idx_x].revents&POLLIN)grab_xevent();
  if(idx_ipc>=0&&(fds[idx_ipc].revents&(POLLIN|POLLHUP)))event_i3();
- if(idx_listen>=0&&(fds[idx_listen].revents&POLLIN)){int fd=accept(lsock,NULL,NULL);if(fd>=0){if(helper>=0)close(helper);helper=fd;set_nonblock(helper);rxlen=0;caffeine_state=0;render_bars();}}
+ if(idx_listen>=0&&(fds[idx_listen].revents&POLLIN)){int fd=accept(lsock,NULL,NULL);if(fd>=0){if(helper>=0)close(helper);helper=fd;set_nonblock(helper);rxlen=0;caffeine_state=0;render_bars();if(panel==12)l_resync();}}
  if(idx_helper>=0&&(fds[idx_helper].revents&(POLLIN|POLLHUP))){char buf[2048];ssize_t n=recv(helper,buf,sizeof buf,0);if(n<=0){close(helper);helper=-1;caffeine_state=0;render_bars();}else for(ssize_t i=0;i<n;i++){if(buf[i]=='\n'){rx[rxlen]=0;protocol_line(rx);rxlen=0;}else if(rxlen<sizeof rx-1)rx[rxlen++]=buf[i];else rxlen=0;}}
  unsigned long now=now_ms();
+ /* 1.1: width glide frames (~60/s), the last one at the exact width */
+ if(morph_until&&(now>=morph_until||now-morph_frame>=15)){int done=now>=morph_until;morph_frame=now;render_bars();if(done)morph_until=0;}
+ if(blob_wake&&now>=blob_wake){blob_wake=0;render_bars();} /* 1.5: blink frame */
+ ah_tick(); /* 1.9: auto-hide */
+ if(idx_pl>=0&&(fds[idx_pl].revents&(POLLIN|POLLHUP)))pl_read();
+ live_tick(); /* 2.0 */
+ if(kb_until){if(now_ms()>kb_until)kb_until=0;else kb_grab();} /* 1.10.2 */
  if(now-last>=1000){time_t wall=time(NULL);struct tm t;localtime_r(&wall,&t);if(t.tm_min!=(int)last_minute){last_minute=(unsigned long)t.tm_min;render_bars();}last=now;}
  if(panel==8&&notice_until&&time(NULL)>=notice_until)close_panel();
+ if(l_pending[0]&&!panel&&nmon>0){safe_copy(notice,sizeof notice,l_pending);notice_until=time(NULL)+l_pending_s;l_pending[0]=0;open_panel(8);}
+ /* 1.0.26: say once when Alt+Space could not be grabbed (bound in i3) */
+ if(ah_grab_failed==1&&!panel&&nmon>0){ah_grab_failed=2;snprintf(notice,sizeof notice,"Schování: %s už má jiný program",conf.hide_key);notice_until=time(NULL)+8;open_panel(8);}
+ if(l_grab_failed==1&&!panel&&nmon>0){l_grab_failed=2;snprintf(notice,sizeof notice,"Spouštěč: %s už má jiný program",conf.key);notice_until=time(NULL)+8;open_panel(8);}
  if(i3sub<0&&now>=reconnect){connect_events();reconnect=now+3000;}
  }
  close_panel();for(int i=0;i<nmon;i++)destroy_monitor(&mon[i]);if(helper>=0)close(helper);if(i3sub>=0)close(i3sub);if(lsock>=0){close(lsock);unlink(socket_path);}if(gc)XFreeGC(dpy,gc);if(largefont&&largefont!=fontset)XFreeFontSet(dpy,largefont);if(fontset)XFreeFontSet(dpy,fontset);if(fixedfont)XFreeFont(dpy,fixedfont);

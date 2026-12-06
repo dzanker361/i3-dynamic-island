@@ -8,7 +8,7 @@ class ScaledPanelTests(unittest.TestCase):
     def test_bar_uses_responsive_heights(self):
         s=(ROOT/'i3-island.c').read_text()
         self.assertIn('m->height=!strcmp(m->name,"eDP-1")?43:32;',s)
-        self.assertIn('capsule_radius(h)',s)
+        self.assertIn('notch_radius(h)',s) # 2.1: notch
         self.assertIn('panel_large(m->height)?510:440',s)
         self.assertIn('island_center_geometry_sized',s)
         self.assertIn('xft_bar_medium=XftFontOpenName',s)

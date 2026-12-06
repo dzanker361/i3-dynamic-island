@@ -10,7 +10,7 @@ class GlassTests(unittest.TestCase):
             self.assertIn("#define " + symbol, s)
         self.assertIn("use_argb?PILL_GLASS:BG", s)
         self.assertIn("use_argb?POPUP_GLASS:BG", s)
-        self.assertIn("h,capsule_radius(h),use_argb?PILL_GLASS:BG", s)
+        self.assertIn("h,notch_radius(h),use_argb?PILL_GLASS:BG", s)  # 2.1: notch
         self.assertIn("15,use_argb?POPUP_GLASS:BG", s)
         self.assertIn("XSetClassHint(dpy,win,&hint)", s)
     def test_specific_rule_precedes_dock_rule(self):

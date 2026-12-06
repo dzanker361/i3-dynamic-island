@@ -18,12 +18,13 @@ class WeatherSpacingAndPopupFonts(unittest.TestCase):
         self.assertGreaterEqual(22, 19)
 
     def test_popup_fonts_larger_without_bar_font_change(self):
-        self.assertRegex(SRC, r'xft_small=XftFontOpenName\([^\n]*"Commit Mono:size=13"')
-        self.assertRegex(SRC, r'xft_medium=XftFontOpenName\([^\n]*"Commit Mono:size=15"')
-        self.assertRegex(SRC, r'xft_large=XftFontOpenName\([^\n]*"Commit Mono:size=18"')
-        # Keep the panel itself the same size; user requested popup-only fonts.
-        self.assertIn('"Commit Mono:size=16"',SRC)
-        self.assertIn('"Commit Mono:size=18"',SRC)
+        # 1.1.2: same font as dwm Island, Commit Mono as the fallback family.
+        F='"MesloLGM Nerd Font,Commit Mono:pixelsize=%d"'
+        self.assertRegex(SRC, r'xft_small=XftFontOpenName\([^\n]*'+re.escape(F%17))
+        self.assertRegex(SRC, r'xft_medium=XftFontOpenName\([^\n]*'+re.escape(F%20))
+        self.assertRegex(SRC, r'xft_large=XftFontOpenName\([^\n]*'+re.escape(F%24))
+        self.assertRegex(SRC, r'xft_bar_small=XftFontOpenName\([^\n]*'+re.escape(F%18))
+        self.assertRegex(SRC, r'xft_bar_medium=XftFontOpenName\([^\n]*'+re.escape(F%24))
         self.assertIn('m->height=!strcmp(m->name,"eDP-1")?43:32;',SRC)
         self.assertIn('bar_drawing=1', SRC)
 

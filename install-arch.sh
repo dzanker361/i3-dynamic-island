@@ -63,8 +63,11 @@ if ! command -v pw-play >/dev/null 2>&1 && \
   warn "Není pw-play/paplay/aplay; gong časovače zůstane tichý."
 fi
 if command -v fc-match >/dev/null 2>&1 && \
-   ! fc-match 'Commit Mono' 2>/dev/null | grep -qi 'CommitMono'; then
-  warn "Font Commit Mono nebyl nalezen; panel použije náhradní monospace."
+   ! fc-list 2>/dev/null | grep -qi 'MesloLGM Nerd Font'; then
+  warn "Font MesloLGM Nerd Font (jako v dwm) nebyl nalezen: sudo pacman -S --needed ttf-meslo-nerd. Do té doby panel použije Commit Mono."
+fi
+if ! command -v playerctl >/dev/null 2>&1; then
+  warn "Není playerctl; island neukáže novou písničku: sudo pacman -S --needed playerctl."
 fi
 
 # 2. Kompilace, testy a instalace do ~/.local.

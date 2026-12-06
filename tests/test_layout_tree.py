@@ -13,7 +13,7 @@ class LayoutTreeTests(unittest.TestCase):
             cflags = subprocess.check_output(['pkg-config', '--cflags', 'x11', 'json-c'], text=True).split()
             libs = subprocess.check_output(['pkg-config', '--libs', 'x11', 'json-c'], text=True).split()
             command = ['cc', '-std=c11', '-O2', '-w', *cflags,
-                       str(root / 'tests' / 'test_layout_tree.c'), '-o', str(exe), *libs]
+                       str(root / 'tests' / 'test_layout_tree.c'), '-o', str(exe), *libs, '-lm']
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             subprocess.run([str(exe)], check=True)

@@ -34,10 +34,11 @@ int main(void){
             self.assertEqual(run.returncode,0,run.stderr)
             self.assertIn('routing OK',run.stdout)
     def test_panel_has_visible_notebook_icon_and_separate_hitbox(self):
-        for term in ['draw_notes_icon(pix,m->notes_x','notes_slot=bar_px(25)','timer_slot+notes_slot',
-                     'x>=m->notes_x&&x<m->notes_x+m->notes_w','launch_quick_notes(m)']:
+        # 1.0.25: own slot and own click target from island.conf.
+        for term in ['case IM_NOTES:draw_notes_icon(pix,x,0,w,h,GOLD);','case IM_NOTES:return bar_px(25);',
+                     'case IM_NOTES:\n  if(panel)close_panel();\n  launch_quick_notes(m);','launch_quick_notes(m)']:
             self.assertIn(term,SRC)
-        self.assertLess(SRC.index('draw_notes_icon(pix'),SRC.index('if(x>=m->notes_x'))
+        self.assertLess(SRC.index('draw_notes_icon(pix'),SRC.index('case IM_NOTES:\n  if(panel)close_panel();'))
         self.assertIn('notes_tree_scan',SRC)
         self.assertIn('"[con_id=%lld] focus"',SRC)
         self.assertIn('"workspace number %d"',SRC)

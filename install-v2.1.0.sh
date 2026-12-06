@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# i3 Dynamic Island – instalátor (od 1.0.22)
+# i3 Dynamic Island – instalátor (od 1.0.22; od 2.1.0 se jmenuje podle verze)
 #
 #  * zdrojáky mají domov v ~/.config/i3-dynamic-island (lokální git s historií);
 #    tvoje úpravy tam se při další instalaci 3cestně sloučí s novou verzí,
@@ -8,7 +8,7 @@
 #  * sestavení, testy, zálohu a restart Islandu dělá install-arch.sh,
 #  * při konfliktu se nic nezmění; soubory se značkami jsou ve složce konflikty/.
 #
-# Použití: bash install.sh [--zkouska] [--no-autostart] [--no-start]
+# Použití: bash install-v2.1.0.sh [--zkouska] [--no-autostart] [--no-start]
 set -Eeuo pipefail
 
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,8 +37,7 @@ trap 'rm -rf -- "$STAGE"' EXIT
 TREE="$STAGE/tree"
 mkdir -p "$TREE"
 # Package files except release scaffolding.
-# .git/.github: instalace přímo z klonu repozitáře (git clone) – jeho historie do projektu nepatří.
-(cd "$SRC" && tar --exclude=./.git --exclude=./.github --exclude=./base --exclude=./konflikty --exclude='./__pycache__' \
+(cd "$SRC" && tar --exclude=./base --exclude=./konflikty --exclude='./__pycache__' \
    --exclude='./tests/__pycache__' -cf - .) | (cd "$TREE" && tar -xf -)
 chmod -R u+w "$TREE"
 
@@ -73,7 +72,7 @@ if [[ -d "$PROJ/.git" ]]; then
     pbase="$SRC/base/project/$f"; [[ -f "$pbase" ]] || pbase="$SRC/$f"
     merge_one "$f" "$PROJ/$f" "$pbase" "$SRC/$f" "$TREE/$f.merged" && \
       mv -f -- "$TREE/$f.merged" "$TREE/$f"
-  done < <(cd "$SRC" && find . -type f ! -path './.git/*' ! -path './.github/*' ! -path './base/*' ! -path './konflikty/*' ! -name '*.pyc' | sed 's|^\./||')
+  done < <(cd "$SRC" && find . -type f ! -path './base/*' ! -path './konflikty/*' ! -name '*.pyc' | sed 's|^\./||')
 fi
 # 2. Nainstalované skripty, které můžeš upravovat přímo.
 merge_one google-calendar.py "$LIB/google-calendar.py" "$SRC/base/google-calendar.py" \
@@ -122,13 +121,40 @@ fi
 
 # 5. Nastavení (existující soubory se nepřepisují).
 mkdir -p "$CONFDIR"
-for conf in timer kalendar vzhled; do
+for conf in timer kalendar island; do
   install -m644 "$TREE/$conf.conf.example" "$CONFDIR/$conf.conf.example"
   if [[ ! -f "$CONFDIR/$conf.conf" ]]; then
     install -m644 "$TREE/$conf.conf.example" "$CONFDIR/$conf.conf"
     say "Vytvořeno nastavení: $CONFDIR/$conf.conf"
   fi
 done
+
+# 1.0.27: spouštěč přešel z Alt+Space na Super+F (řádek z 1.0.26 se převede).
+if grep -qE '^key[[:space:]]*=[[:space:]]*alt\+space([[:space:]]|$)' "$CONFDIR/island.conf" 2>/dev/null; then
+  sed -i -E 's/^key([[:space:]]*)=([[:space:]]*)alt\+space/key\1=\2super+f  /' "$CONFDIR/island.conf"
+  say "island.conf: spouštěč je teď na Super+F (bylo Alt+Space)."
+fi
+
+# 1.6: tagznak do starší konfigurace (jednou, nad první sekci [..]).
+if [[ -f "$CONFDIR/island.conf" ]] && ! grep -q '^[[:space:]]*tagznak' "$CONFDIR/island.conf" && ! grep -q '^# 1.6 tagznak' "$CONFDIR/island.conf"; then
+  ZNAK=$(grep -m1 '^tagznak' "$TREE/island.conf.example")
+  awk -v z="$ZNAK" 'BEGIN{d=0} !d && /^[[:space:]]*\[/ {print "# 1.6 tagznak (smaž řádek pod tímto = blobíci)"; print z; print ""; d=1} {print} END{if(!d){print "# 1.6 tagznak (smaž řádek pod tímto = blobíci)"; print z}}' "$CONFDIR/island.conf" > "$CONFDIR/island.conf.tmp.$$" && mv -f -- "$CONFDIR/island.conf.tmp.$$" "$CONFDIR/island.conf"
+  say "island.conf: přidán tagznak (znak u ploch)."
+fi
+# 1.7: znak z 1.6 se vymění za nový, ostatní plochy jako tečky (jednou).
+if [[ -f "$CONFDIR/island.conf" ]] && ! grep -q '^[[:space:]]*tagostatni' "$CONFDIR/island.conf" && ! grep -q '^# 1.7 tagostatni' "$CONFDIR/island.conf"; then
+  NOVY=$(grep -m1 '^tagznak' "$TREE/island.conf.example")
+  sed -i "s/^tagznak = $(printf '\363\260\257\211')\$/$NOVY/" "$CONFDIR/island.conf"
+  awk 'BEGIN{d=0} {print} !d && /^[[:space:]]*tagznak/ {print "# 1.7 tagostatni (tecky = jen tečky, znak = znak u všech)"; print "tagostatni = tecky"; d=1}' "$CONFDIR/island.conf" > "$CONFDIR/island.conf.tmp.$$" && mv -f -- "$CONFDIR/island.conf.tmp.$$" "$CONFDIR/island.conf"
+  say "island.conf: nový tagznak, ostatní plochy jako tečky."
+fi
+# 1.9: skryvani + skryt_klavesa a ukázková sekce [tagy] (jednou)
+if [[ -f "$CONFDIR/island.conf" ]] && ! grep -q '^# 1.9 skryvani' "$CONFDIR/island.conf" && ! grep -q '^[[:space:]]*skryvani' "$CONFDIR/island.conf"; then
+  awk 'BEGIN{d=0} !d && /^[[:space:]]*\[/ {print "# 1.9 skryvani (1 = schovávat, skryt_klavesa přepíná)"; print "skryvani = 0"; print "skryt_klavesa = alt+space"; print ""; d=1} {print} END{if(!d){print "# 1.9 skryvani (1 = schovávat, skryt_klavesa přepíná)"; print "skryvani = 0"; print "skryt_klavesa = alt+space"}}' "$CONFDIR/island.conf" > "$CONFDIR/island.conf.tmp.$$" && mv -f -- "$CONFDIR/island.conf.tmp.$$" "$CONFDIR/island.conf"
+fi
+if [[ -f "$CONFDIR/island.conf" ]] && ! grep -q '^[[:space:]]*\[tagy\]' "$CONFDIR/island.conf"; then
+  { printf '\n'; sed -n '/^# Vzhled /,$p' "$TREE/island.conf.example"; } >> "$CONFDIR/island.conf"
+fi
 
 # 6. Zdrojáky do projektu s git historií.
 git_c(){
@@ -139,6 +165,12 @@ git_c(){
 }
 mkdir -p "$PROJ"
 [[ -d "$PROJ/.git" ]] || git -C "$PROJ" init -q
+# 2.1.0: instalátor se jmenuje podle verze – starý z projektu pryč (git ho má v historii).
+if [[ "$(cd -- "$PROJ" && pwd)" != "$SRC" ]]; then
+  for old in "$PROJ"/install.sh "$PROJ"/install-v*.sh; do
+    [[ -f "$old" && "$(basename "$old")" != "$(basename "${BASH_SOURCE[0]}")" ]] && rm -f -- "$old"
+  done
+fi
 (cd "$TREE" && tar --exclude=./i3-island --exclude=./i3-helper --exclude=./quick-notes-x11 \
    --exclude='./__pycache__' --exclude='./tests/__pycache__' -cf - .) | (cd "$PROJ" && tar -xf -)
 install -m755 "$STAGE/island-client-search.py" "$PROJ/island-client-search.py"
@@ -148,5 +180,6 @@ git -C "$PROJ" diff --cached --quiet || git_c "i3 Island $VERSION"
 git -C "$PROJ" tag -f "i3-island-v$VERSION" >/dev/null
 say ""
 say "Hotovo: i3 Island $VERSION. Historie: git -C $PROJ log --oneline"
+command -v xdotool >/dev/null || say "Pro odkazy jako nový panel v Zenu doinstaluj xdotool: sudo pacman -S xdotool"
 say "Restart jen Islandu:      bash $PROJ/restart-live.sh"
 say "Návrat k předchozí verzi: bash $PROJ/restore-backup.sh"

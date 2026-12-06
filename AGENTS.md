@@ -9,7 +9,8 @@ The root `README.md` is only a pointer; `README-CAFFEINE.md` covers the current
 
 ## Install (1.0.22+)
 
-- `bash install.sh [--zkouska]` is the entry point: git project in
+- `bash install-v<VERSION>.sh [--zkouska]` (2.1.0+: named after its version,
+  e.g. `install-v2.1.0.sh`; `install.sh` before) is the entry point: git project in
   `~/.config/i3-dynamic-island`, 3-way merge of user edits (`base/`), then `install-arch.sh`.
   Configs: `~/.config/i3-island/timer.conf`, `kalendar.conf`.
 
@@ -34,12 +35,23 @@ The root `README.md` is only a pointer; `README-CAFFEINE.md` covers the current
 - `i3-helper.c` — sidecar: weather/update/network/battery polling, timer state,
   Google subprocesses, Caffeine sidecar. Talks to the UI over a Unix socket with
   newline-delimited `X|...` lines (`T|` timer, `W|` weather, `G|` Google,
-  `F|` caffeine, `B|` battery, `N|`/`E|` notices, `S|` sound); UI sends `C|...`.
+  `F|` caffeine, `B|` battery, `N|`/`E|` notices, `S|` sound, `A|` launcher
+  results); UI sends `C|...` (`C|L|...` = launcher). Prefixes must never
+  overlap. The helper main loop sleeps in `poll()` until the next deadline;
+  do not reintroduce a fixed sleep.
+- Launcher (1.0.26, Alt+Space): `island-launcher.h` (shared with dwm Island
+  3.6) holds the index, fuzzy search, ranking/history, calculator and
+  launching; it runs in the helper only. The UI (popup 12) draws the rows,
+  handles keys, focuses windows over i3 IPC and runs island actions.
+  1.0.27: one-letter prefixes (`il_service`): `y` YouTube (yt-dlp child of the
+  helper, results through a pipe, history shared with youtube-rofi.sh),
+  `t` Twitch and `m` mrkaj.me (browser), `k` client folders. Default key is
+  Super+F (`[launcher] key`).
 - `i3-island-session` — supervisor used by i3: per-user flock, starts helper,
   kills it on exit. `restart-live.sh` restarts only Island; never `i3-msg restart`.
 - Header-only, X11-free logic compiled directly by tests: `island-worktimer.h`,
-  `island-ui-model.h`, `i3-notes-target.h`, `island-czech-date.h`. Keep them
-  libc-only.
+  `island-ui-model.h`, `i3-notes-target.h`, `island-czech-date.h`,
+  `island-launcher.h`. Keep them libc-only.
 - `quick-notes-x11.c` notes editor; `google-calendar.py` on-demand read-only OAuth
   client; `caffeine-session.py` idle/sleep/dunst/xidlehook guard;
   `island-autostart.py` i3 config editor.

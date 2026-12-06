@@ -1,20 +1,29 @@
-# i3 Dynamic Island 1.0.25 – velikost písma podle počítače
+# i3 Dynamic Island 1.0.25 – moduly podle island.conf
 
-Nový soubor `~/.config/i3-island/vzhled.conf` (instalátor ho vytvoří, pokud chybí):
+Co ostrůvek ukazuje, ve které kapsli a v jakém pořadí, určuje
+`~/.config/i3-island/island.conf`. Instalátor ho při prvním spuštění vytvoří
+z `island.conf.example` (= vzhled 1.0.24, pixelově shodný); existující soubor
+nepřepisuje. Změna se projeví do 5 s bez kompilace a restartu.
 
-```
-pismo = 80
-```
+    left   = tags
+    center = layout timer notes title weather caffeine
+    right  = net cpu ram | battery | date | time
 
-- Procenta 50–150 zmenší nebo zvětší **všechna** písma Islandu (panel, ikony ploch,
-  kalendář, časovače, panely Síť/CPU/RAM). Výchozí 100 = beze změny.
-- Nastavení je jen pro daný počítač (není v dotfiles ani v gitu), takže MacBook
-  může mít 100 a notebook s 1366×768 třeba 80.
-- Šířky kapslí se přizpůsobí textu; výška panelu se nemění (32 px, na `eDP-1` 43 px).
-- Čte se při startu Islandu: po změně `bash ~/.config/i3-dynamic-island/restart-live.sh`.
-- Neplatná hodnota se ignoruje (zůstane 100) a do logu se zapíše upozornění.
+- Moduly: tags layout timer notes title weather caffeine net cpu ram battery
+  date time; `|` je oddělovač. Co v souboru není, se nezobrazí a helper pro
+  to nesbírá data (počasí, CPU, RAM, síť).
+- `title` jde jen do středu; bez něj je odpočet časovače vedle stopek.
+- Prázdný řádek (`left =`) kapsli schová, chybějící řádek = výchozí obsah.
+- Panel se otevře pod kapslí svého modulu (vlevo zarovnaný pod levou,
+  vpravo pod pravou, jinak uprostřed).
+- Sekce `[ram]`, `[cpu]` (warn, crit v %) a `[net]` (max_mbit) nahrazují
+  přepínače `-DISLAND_…` při překladu; ty zůstávají jako výchozí hodnoty.
+- Chyby v souboru (neznámý modul, modul dvakrát, špatná hodnota) se přeskočí
+  a ukážou jako upozornění, např. „island.conf: neznámý modul ‚wether‘ (řádek 2)“.
 
-Oprava: `install.sh` lze spouštět přímo z klonu repozitáře (`git clone`); složky
-`.git` a `.github` se do projektu `~/.config/i3-dynamic-island` nekopírují ani neslučují.
+Stejný formát má dwm Island 3.5 (tam navíc modul `media`, bez `battery`).
+
+Protokol: helper → UI `K|RELOAD` po změně souboru. Parser je
+`island-conf.h` (sdílí ho UI i helper).
 
 Instalace: `bash install.sh --zkouska`, pak `bash install.sh`.

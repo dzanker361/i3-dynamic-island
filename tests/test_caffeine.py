@@ -3,8 +3,10 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 class CaffeinePortTests(unittest.TestCase):
  def test_icon_only_to_the_right_of_weather(self):
   s=(ROOT/'i3-island.c').read_text()
-  self.assertIn('wx+weather_slot+temperature_w+6+caffeine_gap',s)
-  self.assertIn('caffeine_icon(pix,m->caffeine_x,0,caffeine_slot,h,caffeine_state)',s)
+  # 1.0.25: position comes from island.conf; next to weather it keeps the
+  # small caffeine gap, the icon draws into its own slot.
+  self.assertIn('if((a==IM_WEATHER&&b==IM_CAFFEINE)||(a==IM_CAFFEINE&&b==IM_WEATHER))return f->caffeine_gap;',s)
+  self.assertIn('case IM_CAFFEINE:caffeine_icon(pix,x,0,w,h,caffeine_state);',s)
   self.assertIn('helper_command("C|CAFFEINE|TOGGLE")',s)
   self.assertIn('if(caffeine_state==1)return;',s)
   self.assertIn('state==1?GREEN',s)
